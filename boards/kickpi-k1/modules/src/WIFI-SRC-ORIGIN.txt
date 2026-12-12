@@ -9,7 +9,7 @@ wifi-src.tar.gz 来源与重新生成（不要手改，按下面命令重打）
        改了 swk_cfg80211.c / skw_core.c / swtbt4l/*，本仓补丁的 hunk 全部打不上。
        钉在「补丁制作时的基线」上，等价于验证过的形态。
 补丁 : patches/wifi-6.18-port.patch（本仓）—— 已【打进包里】，见「状态」一节
-指纹 : sha256 = 8399782fadd6e09520a626e9d4ec26259e3bced98c54434df15a7b64c083e29c
+指纹 : sha256 = 4f15a2652caff187825fba1161efce81f54b01cce49e860eb516625174137c77
 
 状态（重要，改了要同步改文档）
 ------------------------------
@@ -19,13 +19,31 @@ wifi-src.tar.gz 来源与重新生成（不要手改，按下面命令重打）
 校验：`patch -p1 -R -F0 --dry-run < patches/wifi-6.18-port.patch` 在解包目录里必须成功
      —— 反向能撤，才证明「包 == 基线 + 补丁」。CI 每次构建都做这个断言。
 
+行尾（2026-12-12 补）：包内文本件**必须已归一为 LF**。
+     上游 swtbt4l/*.c|h 与 swt6621s_wifi/skw_util.c 自己就是 CRLF，补丁是 LF。
+     本地老 patch(1) 会自动剥 CR（于是"本地绿"），Ubuntu 的 patch 2.7.6 直接判
+     "different line endings"、hunk 全失败（run 48952549132）。这不是"补丁版本不符"，
+     是行尾不一致 —— 别被报错信息带偏。
+     判据：gates/static.sh ⑧（解包后扫文本件，有 CR 就红）。
+
 重新生成（可复现：同样输入 → 同样 sha256）
 ------------------------------------------
   BASE=<本仓>/boards/kickpi-k1
   git clone https://github.com/retro98boy/seekwave-swt6621s /tmp/sw
   git -C /tmp/sw archive --format=tar 5c75f4329c3d4e8e03e81bda1b68d0d678dd81fe -o /tmp/base.tar
   rm -rf /tmp/w && mkdir -p /tmp/w && tar -xf /tmp/base.tar -C /tmp/w
-  ( cd /tmp/w && git apply "$BASE/patches/wifi-6.18-port.patch" )
+  python3 - <<'PY'   # 归一为 LF：上游源码自带 CRLF，补丁是 LF
+  import os
+  EXT=('.c','.h','.S','.s','.mk','.conf','.txt','.md','.ini','.sh','.py')
+  NAME=('Makefile','Kconfig','dkms.conf')
+  for dp,_d,fs in os.walk('.'):
+      for f in fs:
+          if f.endswith(EXT) or f in NAME:
+              p=os.path.join(dp,f); d=open(p,'rb').read()
+              if b'\r' in d and b'\x00' not in d:
+                  open(p,'wb').write(d.replace(b'\r\n',b'\n'))
+  PY
+  ( cd /tmp/w && patch -p1 -F0 -f --no-backup-if-mismatch < "$BASE/patches/wifi-6.18-port.patch" )
   ( cd /tmp/w && tar --sort=name --mtime='2026-10-27 00:00:00Z' \
         --owner=0 --group=0 --numeric-owner -cf - . | gzip -n -9 ) > "$BASE/modules/wifi-src.tar.gz"
 

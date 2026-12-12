@@ -281,6 +281,10 @@ if [[ -n "$WIFI_SRC" ]]; then
             echo "  · 源码包指纹: $(sha256sum "$WIFI_SRC" | cut -d' ' -f1)（对照 modules/SHA256SUMS）"
             echo "  · 正向 dry-run 尾 8 行:"; tail -8 "$WORK/patch-fwd.log" 2>/dev/null || true
             echo "  · 反向 dry-run 尾 8 行:"; tail -8 "$WORK/patch-rev.log" 2>/dev/null || true
+            # 行尾是最容易被误判成"补丁版本不符"的一种：上游 vendor 代码自带 CRLF。
+            # 判据（gates/static.sh ⑧）在静态层就红，这里再点一句，省得下次又去查补丁。
+            CRN="$(grep -rlI $'\r' "$WD" 2>/dev/null | head -3)"
+            [[ -n "$CRN" ]] && echo "  · 注意：以下文件含 CR（行尾不一致会让 patch 判 different line endings）: $CRN"
             exit 1 ;;
     esac
     MKLOG="$WORK/wifi-make.log"

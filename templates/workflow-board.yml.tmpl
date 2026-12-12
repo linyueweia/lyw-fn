@@ -23,8 +23,9 @@ on:
         type: string
         default: latest
 
+# contents: write 只为发 Release（上传固件），见镜像 job 最后一步。
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: fnos-{{id}}
@@ -128,3 +129,44 @@ jobs:
             out/{{id}}/SHA256SUMS
             out/{{id}}/image-manifest.json
           if-no-files-found: error
+
+      # artifact 只是「这一次运行的临时产物」：要登录才能下、默认 90 天过期。
+      # 实机验收要一个能直接点开的下载地址，所以过完自证就往 Release 发一份。
+      # tag 带 run_number：每次可追溯、互不覆盖（覆盖同名 release 等于把上一版
+      # 固件悄悄换掉，验收记录就对不上了）。用 runner 自带的 gh + GITHUB_TOKEN。
+      - name: 发布 Release（可下载固件）
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: fnos-{{id}}-r${{ github.run_number }}
+          LABEL: ${{ inputs.base_tag }}
+        run: |
+          set -euo pipefail
+          NOTES="out/{{id}}/RELEASE-NOTES.md"
+          NAME="$(python3 common/board.py get {{id}} name)"
+          LABELNAME="$(python3 common/board.py get {{id}} base.label)"
+          {
+            echo "板 · ${NAME}（\`{{id}}\`）"
+            echo
+            echo "- 固件: \`fnos_Mainland-PE_arm_12_${LABELNAME}.img.xz\`"
+            echo "- 基镜像 tag: \`${LABEL}\`"
+            echo "- 产物 commit: \`${GITHUB_SHA}\`"
+            echo "- 产物来源: run [#${GITHUB_RUN_NUMBER}](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})"
+            echo
+            echo "## 校验"
+            echo '```'
+            cat "out/{{id}}/SHA256SUMS"
+            echo '```'
+            echo
+            echo "## 这个固件是什么"
+            echo "官方基镜像 + 三件替换（u-boot 载荷 / 板级 DTS+DTB / 引导 env）。"
+            echo "rootfs、内核、包源、OTA 通道全部是官方的。装配细节见 \`boards/{{id}}/docs/README.md\`。"
+            echo
+            echo "## 实机验收"
+            echo "- 串口 \`console=ttyS2,1500000\`"
+            echo "- 首启检查项见该板 \`docs/\` 下的验收单"
+          } > "$NOTES"
+          gh release create "$TAG" \
+            --title "${LABELNAME}（{{id}}）· run ${GITHUB_RUN_NUMBER}" \
+            --notes-file "$NOTES" \
+            out/{{id}}/*.img.xz out/{{id}}/SHA256SUMS out/{{id}}/image-manifest.json
+          echo "✓ 已发布 $TAG"

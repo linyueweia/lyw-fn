@@ -148,6 +148,45 @@ done
 
 [[ $FAIL -eq 0 ]] && good "无废弃件 / 无构建期联网依赖"
 
+# ⑧ 源码包内的文本件必须是 LF ────────────────────────────────────────────
+# 上游 swtbt4l/*.c|h 与 skw_util.c 自己就是 CRLF，而补丁是 LF。本地老版 patch(1)
+# 会自动剥 CR（「本地绿」），Ubuntu 的 patch 2.7.6 直接判 "different line endings"
+# 全 hunk 失败 —— run 48952549132 就是这么红的，而且报错指向补丁，根因在行尾。
+# 所以包必须存【已归一为 LF】的源码；这条判据让"下次谁换了包"当场红，
+# 不用再等 7 分钟 CI 才看出来。
+TARBALL="$BD/modules/wifi-src.tar.gz"
+if [[ -f "$TARBALL" ]]; then
+    CT="$(mktemp -d /tmp/k1-crlf.XXXXXX)" || { bad "mktemp 失败"; CT=""; }
+    if [[ -n "$CT" ]]; then
+        tar -xzf "$TARBALL" -C "$CT" 2>/dev/null || bad "源码包解不开：$TARBALL"
+        if python3 - "$CT" <<'PY'
+import os, sys
+root = sys.argv[1]
+EXT = ('.c', '.h', '.S', '.s', '.mk', '.conf', '.txt', '.md', '.ini', '.sh', '.py')
+NAME = ('Makefile', 'Kconfig', 'dkms.conf')
+bad = []
+for dp, _ds, fs in os.walk(root):
+    for f in fs:
+        if not (f.endswith(EXT) or f in NAME):
+            continue
+        p = os.path.join(dp, f)
+        d = open(p, 'rb').read()
+        if b'\r' in d:
+            bad.append(os.path.relpath(p, root))
+if bad:
+    print("  ✗ 源码包内 %d 个文本件仍是 CRLF（patch 2.7 会判 different line endings）：%s"
+          % (len(bad), ', '.join(bad[:4])), file=sys.stderr)
+    sys.exit(1)
+PY
+        then
+            good "源码包内文本件均为 LF（与补丁行尾一致）"
+        else
+            bad "源码包行尾未归一 —— 重新打包时要先 tr -d '\\r'（见 modules/src/WIFI-SRC-ORIGIN.txt）"
+        fi
+        rm -rf "$CT"
+    fi
+fi
+
 echo "------------------------------------------------"
 if [[ $FAIL -eq 0 ]]; then echo "K1 板级静态判据：ALL PASS"; else echo "K1 板级静态判据：FAIL"; fi
 exit $FAIL
