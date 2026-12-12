@@ -79,6 +79,29 @@ def problems(root=ROOT, boards_dir=None, wf_dir=None) -> list[str]:
                     if re.search(r"==|!=|case |\bin\b|startswith|if \[", line):
                         errs.append(f"{os.path.relpath(p, root)}:{i} 共享层按板名分支 —— "
                                     f"板级差异必须留在 boards/<id>/，共享层只按契约取值")
+
+    # ⑥ [[inject]].src 的路径不许自己拼 —— 只认 board.py 的 resolve_src 一份实现
+    # 三次同一个坑（2026-12-12）：assemble.sh 拼 "$BD/$src" → 共享件（src =
+    # "common/fix-rknn-core.sh"，真身在仓根）找不到；board.py 认仓根；image-gate.sh
+    # 又拼 "$BD/$src" → 期望空、实得有值，三块板镜像自证一起红。
+    # 规则：src 的解析只有一处（先板目录、再仓根），别的地方一律拿解析后的绝对路径。
+    bad_src = re.compile(r'\$(?:BD|BOARD_DIR|FN_BOARD_DIR)/\$\{?[A-Za-z_]*(?:src|SRC)\b')
+    scan = [os.path.join(root, "common")] + \
+           [os.path.join(boards_dir, d, "gates") for d in toml_ids]
+    for base in scan:
+        if not os.path.isdir(base):
+            continue
+        for dirpath, _dirs, files in os.walk(base):
+            for f in files:
+                if not f.endswith((".sh", ".py")):
+                    continue
+                p = os.path.join(dirpath, f)
+                for i, line in enumerate(open(p, encoding="utf-8", errors="replace"), 1):
+                    if line.lstrip().startswith("#"):
+                        continue
+                    if bad_src.search(line):
+                        errs.append(f"{os.path.relpath(p, root)}:{i} 自己拼 [[inject]].src 的路径 —— "
+                                    f"共享件在仓根，必须走 board.py resolve-src / resolve_src")
     return errs
 
 
@@ -143,6 +166,19 @@ dts = ["gates/g.sh"]
         got = problems(tmp, bd, wf)
         if not any("按板名分支" in e for e in got):
             fails.append("共享层按板名分支：没抓到")
+
+        # 自己拼 [[inject]].src 的路径
+        with open(os.path.join(common, "y.sh"), "w") as f:
+            f.write('cp "$BD/$src" /tmp/x\n')
+        got = problems(tmp, bd, wf)
+        if not any("自己拼 [[inject]].src" in e for e in got):
+            fails.append("自己拼 inject.src：没抓到")
+        # 正例：解析后再用，不该红
+        with open(os.path.join(common, "y.sh"), "w") as f:
+            f.write('SRC="$(python3 "$ROOT/common/board.py" resolve-src "$B" "$src")"\n'
+                    'cp "$SRC" /tmp/x\n')
+        if any("自己拼 [[inject]].src" in e for e in problems(tmp, bd, wf)):
+            fails.append("已解析的 src 被误判")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -150,7 +186,7 @@ dts = ["gates/g.sh"]
         print("✗ " + f, file=sys.stderr)
     if fails:
         return 1
-    print("✓ contract-gate 自测通过（正例 1 / 负例 3）")
+    print("✓ contract-gate 自测通过（正例 2 / 负例 4）")
     return 0
 
 

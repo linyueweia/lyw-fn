@@ -305,15 +305,24 @@ ARGS=(--mask "$MASK" --must-not-mask "$KEEP")
 while IFS='|' read -r src dst mode; do
     [[ -z "$src" ]] && continue
     real="$P2${dst}"
-    ck "注入件 $dst" "$( [[ -f "$real" ]] && sha256sum "$real" | awk '{print $1}' )" "$(sha256sum "$BD/$src" | awk '{print $1}')"
+    # src 已经是【解析后的绝对路径】（下面 python 块调 board.py 的 resolve_src）。
+    # 曾经这里自己拼 "$BD/$src" —— 于是共享件（src = "common/fix-rknn-core.sh"，
+    # 真身在仓根 common/）判红：期望空、实得有值，三块板一起红（2026-12-12 run
+    # 48951232128 / 48951235872 / 48951239213）。同一套「先板目录、再仓根」的规则，
+    # assemble.sh 早就改成只走 board.py 一份实现，这里漏改 —— 判据侧是第三份副本。
+    [[ -f "$src" ]] || { bad "注入源不存在：$src（契约 [[inject]] 解析不出来）"; continue; }
+    ck "注入件 $dst" "$( [[ -f "$real" ]] && sha256sum "$real" | awk '{print $1}' )" "$(sha256sum "$src" | awk '{print $1}')"
     ck "注入件 $dst 权限" "$( [[ -f "$real" ]] && stat -c%a "$real" )" "${mode#0}"
     ARGS+=(--path "$dst$( [[ "${mode: -1}" == "5" || "${mode: -1}" == "7" ]] && echo ':x')")
 done < <(python3 - "$BOARD" "$ROOT" <<'PY'
 import sys
-sys.path.insert(0, sys.argv[2] + "/common")
-from board import load
-for i in load(sys.argv[1]).get("inject", []) or []:
-    print(f"{i['src']}|{i['dst']}|{str(i.get('mode','0644'))}")
+repo = sys.argv[2]
+sys.path.insert(0, repo + "/common")
+from board import load, resolve_src
+bid = sys.argv[1]
+for i in load(bid).get("inject", []) or []:
+    src = resolve_src(bid, i["src"], repo + "/boards")
+    print(f"{src}|{i['dst']}|{str(i.get('mode','0644'))}")
 PY
 )
 while IFS='|' read -r unit wants; do
