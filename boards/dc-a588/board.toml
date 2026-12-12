@@ -46,9 +46,10 @@ must_not_mask = ["pwm-fancontrol"]
 file = "assets/board.json"
 model_id = "dcztl,dc-a588"
 model_name = "DCZTL DC-A588"
-require = ["led", "fan"]
+require = ["led", "fan", "npu"]
 led = [{ sysfs = "work", trigger = "heartbeat" }]
 fan = [{ name = "CPU-FAN", tsysfs = "/sys/class/thermal/thermal_zone0/temp", fsysfs = "/sys/devices/platform/pwm-fan/hwmon/hwmon0/pwm1", start_speed = 100, start_temp = 45, max_speed = 255, temp_div = 350 }]
+npu = [{ core_mask = "all" }]
 
 # ── 板级件 ────────────────────────────────────────────────────────────────
 # 无出厂 MAC 的板子：开机派生并写回，否则飞牛面板里两块网口会互相抢身份
@@ -63,13 +64,13 @@ dst = "/etc/systemd/system/dc-a588-fix-macs.service"
 mode = "0644"
 
 [[inject]]
-src = "assets/dc-a588-fix-rknn-core.sh"
-dst = "/usr/local/sbin/dc-a588-fix-rknn-core.sh"
+src = "common/fix-rknn-core.sh"
+dst = "/usr/local/sbin/fnos-fix-rknn-core.sh"
 mode = "0755"
 
 [[inject]]
-src = "assets/dc-a588-fix-rknn-core.service"
-dst = "/etc/systemd/system/dc-a588-fix-rknn-core.service"
+src = "common/fix-rknn-core.service"
+dst = "/etc/systemd/system/fnos-fix-rknn-core.service"
 mode = "0644"
 
 [[enable]]
@@ -77,12 +78,18 @@ unit = "dc-a588-fix-macs.service"
 wants = "multi-user.target.wants"
 
 [[enable]]
-unit = "dc-a588-fix-rknn-core.service"
+unit = "fnos-fix-rknn-core.service"
 wants = "multi-user.target.wants"
 
 [[enable]]
 unit = "pwm-fancontrol.service"
 wants = "sysinit.target.wants"
+
+[rknn]
+# NPU 钉核：用户态 rknnlite 默认 NPU_CORE_AUTO（随机挑核），必须按 DTB 的核形态钉死。
+# 实现只有一份（common/fix-rknn-core.sh + common/fix-rknn-core.service），板级差异只有这一个字段。
+# 判据：common/rknn-core-gate.py 会核对「DTB 的核形态」与这里的声明是否一致。
+core_mask = "all"
 
 [gates]
 dts = ["gates/dts-gate.sh"]

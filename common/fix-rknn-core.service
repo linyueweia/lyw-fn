@@ -1,0 +1,18 @@
+[Unit]
+Description=fnOS: pin rknnlite default core_mask to the board value (from /boot/board.json npu[0].core_mask)
+Documentation=https://github.com/linyueweia/lyw-fn/blob/main/docs/迁移对照.md
+# /vol1（fnOS 存储池）由 trim_init.service 挂载，ai-runtime 应用就在 /vol1/@appcenter。
+# 必须等 trim_init 完成，否则库文件还看不到；同时**不要**加 Before=ai_manager.service
+# （那是 2026-10 的教训：原写法把启动链拖慢 90 秒，ai_manager 一起被堵）。
+After=local-fs.target trim_init.service
+ConditionPathExists=/usr/local/sbin/fnos-fix-rknn-core.sh
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/fnos-fix-rknn-core.sh
+# 脚本自身零等待（/vol1 未挂就直接 exit 0），这里只是兜底
+TimeoutStartSec=60
+RemainAfterExit=no
+
+[Install]
+WantedBy=multi-user.target

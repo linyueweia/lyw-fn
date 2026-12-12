@@ -3,6 +3,20 @@
     "id": "ai733,rk3588",
     "name": "AI733 RK3588 Board"
   },
+  "npu": [
+    {
+      "core_mask": "all",
+      "note": "三核聚合形态：npu@fdab0000 reg 三段（pc/cna/core）+ 三个中断，分核 fdac/fdad disabled"
+    }
+  ],
+  "led": [
+    {
+      "name": "WORK-LED",
+      "sysfs": "LIGHT_BOARD_BLUE",
+      "trigger": "timer",
+      "note": "面板绿灯：原厂 DTB 是 default-on（常亮不闪），本仓改成 timer（500ms 亮/500ms 灭）。sysfs 名取 DTS 的 label。"
+    }
+  ],
   "fan": [
     {
       "name": "CPU-FAN",

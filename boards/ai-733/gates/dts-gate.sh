@@ -67,6 +67,13 @@ if [[ "${1:-}" == "--selftest" ]]; then
         bash -c "fdtput -c '$TMPD/case.dtb' /memory && fdtput -t x '$TMPD/case.dtb' /memory reg 0 0 0 0x80000000"
     neg "GPU 混入 panfrost 串 arm,mali-bifrost" \
         fdtput -t s "$TMPD/case.dtb" /gpu@fb000000 compatible rockchip,rk3588-mali-csf arm,mali-valhall arm,mali-bifrost
+    LED_NODE="$(fdtget -p "$BASE" /gpio-leds/led-green >/dev/null 2>&1 && echo /gpio-leds/led-green || true)"
+    if [[ -n "$LED_NODE" ]] && [[ "$(fdtget -t s "$BASE" "$LED_NODE" linux,default-trigger 2>/dev/null)" =~ timer|heartbeat ]]; then
+        neg "面板绿灯改回常亮（default-on）" \
+            fdtput -t s "$TMPD/case.dtb" "$LED_NODE" linux,default-trigger default-on
+    else
+        echo "  · 跳过「面板绿灯常亮」负例：基座不是本仓产物（trigger 本就不是会闪的）"
+    fi
     neg "/chosen 写死 bootargs（盖掉 boot.scr 的 root=）" \
         fdtput -t s "$TMPD/case.dtb" /chosen bootargs root=PARTUUID=614e0000-0000
     echo
@@ -113,6 +120,20 @@ expect_status() {
 }
 
 echo "==== AI733 DTB 硬门禁（fnOS / 6.18）：$DTB ===="
+
+# ── ⓪ 面板绿灯必须闪（不是常亮）──────────────────────────────────────
+# 原厂 dump 给 led-green 的是 "default-on" → 实机表现为「绿灯亮着但不闪」
+# （2026-12-12 用户反馈）。常亮不能反映系统在跑，改成 timer（500ms/500ms）。
+# 只对本仓产物要求：refs/ 下的原厂/实机真件保留 default-on 才是它的真实形态。
+LEDN="$(pick_node /gpio-leds/led-green /leds/led-green || true)"
+if [[ -n "$LEDN" && "$PROFILE" == "board" ]]; then
+    TRIG="$(sget "$LEDN" linux,default-trigger)"
+    case "$TRIG" in
+        timer|heartbeat) ok "面板绿灯 $LEDN trigger=$TRIG（会闪）" ;;
+        ""|default-on)   fail "面板绿灯 $LEDN trigger=${TRIG:-<无>}（常亮不闪；期望 timer 或 heartbeat）" ;;
+        *)               fail "面板绿灯 $LEDN trigger=$TRIG（不是已知会闪的 trigger）" ;;
+    esac
+fi
 
 # ── ① 身份与控制台（起不来的第一现场）──────────────────────────────
 MODEL="$(sget / model)"

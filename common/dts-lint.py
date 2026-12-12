@@ -116,8 +116,21 @@ def check_prop_order(text, errs):
     return errs
 
 
+# dtc 反编译产物里会有 &{/clock-controller@fdd20000} 这种**绝对路径引用**。
+# 它里面的 { } 不是作用域大括号；不掩掉会同时污染两件事：
+#   · 括号计数（depth 漂移 → 满屏"属性不能写在子节点之后"的假红）
+#   · 属性值形态（cells 里出现 { } / 被当作非法 token）
+# 等长替换成 &XXXX，列号不变，报错位置仍然对得上。
+ABS_REF = re.compile(r'&\{[^}\n]*\}')
+
+
+def _mask_abs_refs(text):
+    return ABS_REF.sub(lambda m: '&' + 'X' * (len(m.group(0)) - 1), text)
+
+
 def lint(path):
     raw = open(path, encoding='utf-8', errors='replace').read()
+    raw = _mask_abs_refs(raw)
     text = strip_comments(raw)
     errs = []
     line = lambda pos: (text[:pos].count('\n') + 1,
@@ -174,7 +187,8 @@ def lint(path):
         errs.append((len(text.split('\n')), 1, '< 未闭合，还差 %d 个 >' % angle))
 
     # 逐条属性 value 形态
-    for m in re.finditer(r'^([ \t]*)([A-Za-z_][A-Za-z0-9_,\-\\.]*)[ \t]*=[ \t]*(.*?);[ \t]*$',
+    # 行尾的 `};` / `};};` 是 dtc dump 的收尾大括号，不属于属性值（合法 DTS）
+    for m in re.finditer(r'^([ \t]*)([A-Za-z_][A-Za-z0-9_,\-\\.]*)[ \t]*=[ \t]*(.*?);[ \t]*(?:\}[ \t]*;?[ \t]*)*$',
                          text, re.M):
         val = m.group(3)
         if val == '' or ALLOWED_VALUE.match(val):

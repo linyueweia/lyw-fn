@@ -3,6 +3,12 @@
     "id": "hlink,h88k",
     "name": "HINLINK H88K V3"
   },
+  "npu": [
+    {
+      "core_mask": "all",
+      "note": "三核聚合形态（同官方 T6）：主节点 reg 三段 + 三中断，分核与独立 iommu 节点 disabled"
+    }
+  ],
   "led": [
     {
       "name": "POWER-LED",

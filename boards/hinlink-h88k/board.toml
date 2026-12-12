@@ -50,27 +50,34 @@ must_not_mask = ["pwm-fancontrol", "smartmontools", "networking"]
 file = "assets/board.json"
 model_id = "hlink,h88k"
 model_name = "HINLINK H88K V3"
-require = ["led", "fan"]
+require = ["led", "fan", "npu"]
 led = [{ sysfs = "blue:net", trigger = "default-on" }, { sysfs = "amber:sata", trigger = "disk-activity" }]
 fan = [{ name = "fan0", tsysfs = "/sys/devices/virtual/thermal/thermal_zone0/temp", fsysfs = "/sys/devices/virtual/thermal/cooling_device0/cur_state", start_speed = 1, max_speed = 4, start_temp = 45, temp_div = 1000 }]
+npu = [{ core_mask = "all" }]
 
 # ── 板级件 ────────────────────────────────────────────────────────────────
 # NPU 三核：真正的根因在 DTB（iommu@fdab9000 把三核 MMU bank 合并），DTB 已按官方 T6 补齐；
 # 用户态 ai-runtime 装在 /vol1/@appcenter（首启才下载），构建期改不到库文件，
 # 所以用首启 oneshot 把 rknnlite 的默认 core_mask 从 AUTO 改成 ALL（三核 9.41 vs 单核 7.32 inf/s）。
 [[inject]]
-src = "assets/h88k-fix-rknn-core.sh"
-dst = "/usr/local/sbin/h88k-fix-rknn-core.sh"
+src = "common/fix-rknn-core.sh"
+dst = "/usr/local/sbin/fnos-fix-rknn-core.sh"
 mode = "0755"
 
 [[inject]]
-src = "assets/h88k-fix-rknn-core.service"
-dst = "/etc/systemd/system/h88k-fix-rknn-core.service"
+src = "common/fix-rknn-core.service"
+dst = "/etc/systemd/system/fnos-fix-rknn-core.service"
 mode = "0644"
 
 [[enable]]
-unit = "h88k-fix-rknn-core.service"
+unit = "fnos-fix-rknn-core.service"
 wants = "multi-user.target.wants"
+
+[rknn]
+# NPU 钉核：用户态 rknnlite 默认 NPU_CORE_AUTO（随机挑核），必须按 DTB 的核形态钉死。
+# 实现只有一份（common/fix-rknn-core.sh + common/fix-rknn-core.service），板级差异只有这一个字段。
+# 判据：common/rknn-core-gate.py 会核对「DTB 的核形态」与这里的声明是否一致。
+core_mask = "all"
 
 [gates]
 dts = ["gates/dts-gate.sh"]

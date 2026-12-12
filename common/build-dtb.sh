@@ -71,6 +71,10 @@ for f in "$BD"/dts/*.dtsi; do
 done
 shopt -u nullglob
 
+# 文本语法门先跑：dts-lint 是纯文本、约 1 秒，能在 `make dtbs`（几十分钟 + 拉全树）
+# 之前拦掉括号/尖括号/属性分号这类纯文本错 —— 2026-10-28 run #62 就是这种错烧了 57 分钟。
+python3 "$ROOT/common/dts-lint.py" "$BD/$DTS_NAME" || fail "DTS 文本语法门未通过（改完再编）"
+
 MK="$DTS_DIR/Makefile"
 # Makefile 条目必须是 <name>.dtb —— 写成 .dts 会静默不编（H88K 踩过）
 if ! grep -q "\b${DTB_NAME}\b" "$MK"; then
@@ -116,6 +120,14 @@ if [[ "$GATES" == 1 ]]; then
         echo "  --- $g"
         bash "$BD/$g" "$OUT/$DTB_NAME" || fail "判据 $g 未通过"
     done < <(python3 "$ROOT/common/board.py" list "$BOARD" gates.dts)
+
+    # NPU 钉核：契约声明了 [rknn].core_mask 就核对 DTB 的核形态（钉错 = 静默超时）
+    RKM="$(bget rknn.core_mask)"
+    if [[ -n "$RKM" ]]; then
+        echo "  --- NPU 核形态 vs 契约 core_mask=$RKM"
+        python3 "$ROOT/common/rknn-core-gate.py" "$OUT/$DTB_NAME" "$RKM" \
+            || fail "NPU 核形态与契约不一致（钉错 core_mask 不会报错，只会 job timeout）"
+    fi
 
     # 媒体簇对标：契约声明了 [gates].parity 就统一在这里跑（不写板级 wrapper）
     PREF="$(bget gates.parity)"

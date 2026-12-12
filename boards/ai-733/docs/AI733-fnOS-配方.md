@@ -127,3 +127,39 @@ python3 -c "import fcntl,os;fd=os.open('/dev/i2c-4',os.O_RDWR);fcntl.ioctl(fd,0x
 ## 产物
 
 `fnos_Mainland-PE_arm_12_AI733-RK3588.img(.xz)`，整盘 raw，写 eMMC / TF 均可。
+
+## 面板 LED 与 NPU 钉核（2026-12-12）
+
+### 绿灯常亮不闪 → `linux,default-trigger = "timer"`
+
+出厂 dump 的 LED 节点是 `default-on`，所以面板绿灯**亮着但不闪**（用户实机反馈）。
+本仓把 `gpio-leds/led-green`（label `LIGHT_BOARD_BLUE`）改成 `timer`：
+内核 500ms 亮 / 500ms 灭，稳定可见。`heartbeat` 也合法，但它按 CPU 负载跳，空载时几乎看不出在闪。
+
+**不刷机也能先验**（改 trigger 是运行时可写的）：
+
+```bash
+ls /sys/class/leds/                       # 找 LIGHT_BOARD_BLUE
+echo timer > /sys/class/leds/LIGHT_BOARD_BLUE/trigger
+echo 200   > /sys/class/leds/LIGHT_BOARD_BLUE/delay_on
+echo 800   > /sys/class/leds/LIGHT_BOARD_BLUE/delay_off
+```
+
+如果这样能闪、刷机后不闪，说明 DTB 没生效（看 p1 `/dtb/rockchip/rk3588-ai-733.dtb` 的 sha 与构建产物是否一致）。
+判据：`gates/dts-gate.sh` 对本仓产物要求 trigger ∈ {timer, heartbeat}，回退成 `default-on` 直接判红
+（`refs/` 下的原厂真件不要求 —— 它本来就该是 default-on）。
+
+### NPU `core_mask` 钉死到 `NPU_CORE_ALL`
+
+rknnlite 上游默认 `NPU_CORE_AUTO`（源码注释原文 "run on NPU core randomly"），
+驱动随机挑核。本板 DTB 是三核聚合形态（`npu@fdab0000` reg 三段 pc/cna/core + 三个中断，
+分核 `fdac`/`fdad` disabled），所以钉 `ALL` 才能三核并行。
+
+实现是共享的 `common/fix-rknn-core.sh`（首启 oneshot 改 `/vol1/@appcenter` 里的库默认值，
+DTB 一个字节不动），板级差异只在 `board.json` 的 `npu[0].core_mask`。
+判据：`common/rknn-core-gate.py` 核对「DTB 暴露几核」与「契约声明钉几核」是否一致 ——
+钉错不会报错，只会 job timeout 死循环（H88K 2026-10-28 实测过）。
+
+> **待实机复核**：本板此前没有这项钉核，是随统一框架补上的。验收判据：
+> `journalctl -t fnos-fix-rknn-core` 有 patched 记录，`trim.img2vec` 不再 timeout，
+> 推理耗时接近三核值（H88K 对照 9.41 vs 7.32 inf/s）。

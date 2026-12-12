@@ -154,11 +154,19 @@ def problems(bid, root=None):
         errs.append("[env].set 里不许写 kernelfile —— 它由基镜像 p1 实况推导（写死会导致换基镜像必黑屏）")
 
     # ── 注入件：src 存在、dst 绝对、mode 三段 ──────────────────────────
+    # root 是「boards 目录」（contract-gate 会传自己的临时 boards），仓根 = 它的上一级
+    base = os.path.abspath(root or BOARDS)
+    repo_root = os.path.dirname(base)
     for i, item in enumerate(c.get("inject", []) or []):
         src = item.get("src", "")
         dst = item.get("dst", "")
-        if not src or not os.path.isfile(os.path.join(bdir(bid, root), src)):
-            errs.append(f"[[inject]]#{i} src={src!r} 不存在")
+        # src 先按板目录解析，找不到再看仓根 —— 共享件（common/…）只存一份实现，
+        # 板级差异放在 contract/board.json 里，不许各板再抄一份脚本（NPU 钉核踩过）
+        hit = os.path.join(bdir(bid, root), src)
+        if src and not os.path.isfile(hit):
+            hit = os.path.join(repo_root, src)
+        if not src or not os.path.isfile(hit):
+            errs.append(f"[[inject]]#{i} src={src!r} 不存在（板目录与仓根都没找到）")
         if not dst.startswith("/"):
             errs.append(f"[[inject]]#{i} dst={dst!r} 必须是镜像内绝对路径")
         mode = str(item.get("mode", "0644"))
@@ -189,6 +197,17 @@ def problems(bid, root=None):
                         "没有清单的 legacy 板就是「看起来是标准，其实是例外」")
         elif not os.path.isfile(os.path.join(bdir(bid, root), notes)):
             errs.append(f"[meta].legacy_notes={notes!r} 不存在")
+
+    # ── NPU 钉核：板级差异只有一个字段，且必须与 DTB 形态一致（另由 rknn gate 复核）──
+    rk = c.get("rknn") or {}
+    if rk:
+        mask = rk.get("core_mask", "")
+        if mask not in ("all", "core0"):
+            errs.append(f"[rknn].core_mask={mask!r} 只接受 'all'（三核聚合）或 'core0'（仅 core0）")
+        bj = (c.get("board_json") or {}).get("npu") or []
+        if mask and not bj:
+            errs.append("[rknn] 声明了 core_mask，但 [board_json].npu 没写 —— "
+                        "运行时脚本从 /boot/board.json 读它，缺了就会退回默认 all")
 
     # ── 门禁：至少一个 DTS 判据 ────────────────────────────────────────
     g = c.get("gates") or {}

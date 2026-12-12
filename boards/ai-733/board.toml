@@ -69,20 +69,45 @@ rootfstype = "{fstype}"
 file = "assets/board.json"
 model_id = "ai733,rk3588"
 model_name = "AI733 RK3588 Board"
-require = ["fan"]
+require = ["fan", "npu"]  # led 段见下（面板绿灯必须闪，不能常亮）
+# 面板绿灯：sysfs 名取 DTS label（LIGHT_BOARD_BLUE），trigger 必须会闪。
+# 原厂 dump 给的是 default-on → 常亮不闪（2026-12-12 实机反馈），本仓改成 timer。
+led = [{ name = "WORK-LED", sysfs = "LIGHT_BOARD_BLUE", trigger = "timer" }]
+# NPU 三核聚合（主节点 reg 三段 pc/cna/core + 三个中断，分核 fdac/fdad disabled）→ 钉 ALL
+npu = [{ core_mask = "all" }]
 fan = [{ name = "CPU-FAN", tsysfs = "/sys/class/thermal/thermal_zone0/temp", fsysfs = "/sys/devices/platform/pwm-fan/hwmon/hwmon0/pwm1", start_speed = 100, start_temp = 45, max_speed = 255, temp_div = 350 }]
 
 # ── 板级件 ────────────────────────────────────────────────────────────────
 # MCU 断电 hook：整机 12V 轨由板载 MCU（i2c4@0x40）掌管，内核只走 PMIC DEVICE_OFF，
 # MCU 收不到「正常关机」帧就把掉电当异常重新拉电 —— 这是「点关机变重启」的正解。
 [[inject]]
+# NPU 钉核：共用实现（与本板无板级差异，差异只在上面 [rknn].core_mask + board.json）
+src = "common/fix-rknn-core.sh"
+dst = "/usr/local/sbin/fnos-fix-rknn-core.sh"
+mode = "0755"
+
+[[inject]]
+src = "common/fix-rknn-core.service"
+dst = "/etc/systemd/system/fnos-fix-rknn-core.service"
+mode = "0644"
+
+[[inject]]
 src = "assets/ai733-mcu-poweroff"
 dst = "/usr/lib/systemd/system-shutdown/ai733-mcu-poweroff"
 mode = "0755"
 
 [[enable]]
+unit = "fnos-fix-rknn-core.service"
+wants = "multi-user.target.wants"
+
+[[enable]]
 unit = "pwm-fancontrol.service"
 wants = "sysinit.target.wants"
+
+[rknn]
+# 用户态 rknnlite 默认 NPU_CORE_AUTO（随机挑核）；本板 DTB 三核聚合 → 钉 ALL。
+# 实现是共享的 common/fix-rknn-core.sh（读 /boot/board.json 的 npu[0].core_mask）。
+core_mask = "all"
 
 [hooks]
 p1 = "hooks/p1-post.sh"

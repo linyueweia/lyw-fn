@@ -72,6 +72,15 @@ def main(argv) -> int:
         if not d.get(sect):
             errs.append(f"缺 {sect} 段（飞牛用户态按它取配置，缺了对应服务必然 failed）")
 
+    # NPU 钉核：npu[0].core_mask 必须与契约一致（运行时 fix-rknn-core.sh 读它）
+    for want in spec.get("npu", []) or []:
+        got = d.get("npu") or []
+        key = "core_mask"
+        hit = next((x for x in got if isinstance(x, dict) and x.get(key) == want.get(key)), None)
+        if not hit:
+            errs.append(f"npu 缺 {key}={want.get(key)!r}（缺了运行时脚本退回默认 all，"
+                        f"只启用 core0 的 DTB 上会随机挑核 → job timeout）")
+
     for want in spec.get("led", []) or []:
         got = d.get("led") or []
         hit = next((x for x in got if x.get("sysfs") == want.get("sysfs")), None)

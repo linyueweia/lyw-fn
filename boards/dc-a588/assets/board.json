@@ -3,6 +3,12 @@
     "id": "dcztl,dc-a588",
     "name": "DCZTL DC-A588"
   },
+  "npu": [
+    {
+      "core_mask": "all",
+      "note": "三核聚合形态：npu@fdab0000 reg 三段（pc/cna/core）+ 三个中断，分核节点 disabled"
+    }
+  ],
   "led": [
     {
       "name": "WORK-LED",

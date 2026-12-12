@@ -46,7 +46,7 @@ rootfs、内核、包源、在线更新通道**全部保持官方**。这是飞�
 |---|---|---|---|---|---|
 | `dc-a588` | RK3588 | `rk3588-dc-a588.dtb` | 16MiB | **基线（范式）** | MAC 派生服务、NPU 钉核 |
 | `ai-733` | RK3588 | `rk3588-ai-733.dtb` | 16MiB | 标准 | MCU 关机 hook（点关机变重启的正解）、换盘身份 |
-| `hinlink-h88k` | RK3588 | `rk3588-hlink-h88k.dtb` | 32MiB | 标准 | NPU 三核 core_mask 钉死 |
+| `hinlink-h88k` | RK3588 | `rk3588-hlink-h88k.dtb` | 32MiB | 标准 | 官方 T6 同形态（三核聚合 + MMU 合 bank） |
 | `kickpi-k1` | RK3568B2 | `rk3568-kickpi-k1.dtb` | 32MiB | 标准 | 树外模块 maxio/WiFi/BT + OTA 自愈 |
 | `lyt-t68m` | RK3568 | `rk3568-lyt-t68m.dtb` | 32MiB | **legacy（起点仓）** | 硬件看门狗保命件；[待对齐](boards/lyt-t68m/docs/待对齐.md) |
 
@@ -76,6 +76,8 @@ common/
   manifest.py         # 装配清单（门禁对照用）
   gpt-fix.py          # GPT 校验/修复/换 PARTUUID
   repo-static.sh      # 仓内静态材料门禁（所有板共用：eMMC 劫持/extlinux/整链大件/固定 /tmp）
+  fix-rknn-core.sh    # NPU 钉核（所有 RK3588 板共用；差异只在 board.json 的 npu[0].core_mask）
+  rknn-core-gate.py   # NPU 钉核判据：契约 core_mask 必须与 DTB 核形态一致
 tools/                # 契约门禁、工作流生成、分片策划、编排推演、链接审计
 templates/            # 每板工作流模板（生成物）
 docs/pitfalls/        # 统一坑库（飞牛线）
@@ -111,7 +113,8 @@ docs/pitfalls/        # 统一坑库（飞牛线）
 | S5 | DTB 判据接收 `$OUT/<dtb>`，不读仓内 `dist/`；同 SoC 有参照件就走 `[gates].parity` | `build-dtb.sh` + `board.py` |
 | S6 | 板级 DTS 是**精简 DTS**（`#include` 内核 dtsi + 只写差异），不是厂商 dump 平铺 | `[gates].parity` + 各板媒体判据 |
 | S7 | 仓位不留整链材料（`idbloader`/`u-boot.itb`/`extlinux.conf`） | `common/repo-static.sh` |
-| S8 | `board.json` 单一来源 + 判据（`model`/`led`/`fan`） | `board-json-check.py` |
+| S8 | `board.json` 单一来源 + 判据（`model`/`led`/`fan`/`npu`） | `board-json-check.py` |
+| S9 | NPU 钉核只有一份实现，板级差异只是 `[rknn].core_mask`，且必须与 DTB 核形态一致 | `rknn-core-gate.py` + `fix-rknn-core.sh` |
 
 **偏离必须显式**：`[meta].legacy = true` + `[meta].legacy_notes` 指向偏离清单，
 否则 `board.py verify` 直接判红（当前唯一 legacy 板：`lyt-t68m`）。
