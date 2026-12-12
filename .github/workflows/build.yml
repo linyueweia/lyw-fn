@@ -156,10 +156,6 @@ jobs:
           LABEL="$(python3 common/board.py get ${{ matrix.board }} base.label)"
           bash common/image-gate.sh ${{ matrix.board }} "out/${{ matrix.board }}/fnos_Mainland-PE_arm_12_${LABEL}.img"
 
-      - name: 板级追加判据（板目录自带脚本）
-        run: |
-          EXTRA="$(python3 common/board.py get ${{ matrix.board }} gates.image_extra)"
-          if [ -n "$EXTRA" ]; then bash "boards/${{ matrix.board }}/$EXTRA" out/${{ matrix.board }}/*.img; else echo "（本板无追加判据）"; fi
 
       - name: 上传产物
         uses: actions/upload-artifact@v4

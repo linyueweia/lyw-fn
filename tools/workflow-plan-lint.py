@@ -33,6 +33,7 @@ import argparse
 import glob
 import json
 import os
+import re
 import sys
 from types import SimpleNamespace
 
@@ -235,6 +236,20 @@ def lint(doc: dict) -> list[str]:
                     # 让少写 strategy 的作业漏判（本工具第一版就漏了）。
                     if count == "0" and st != "skip" and (jobs[name].get("needs")):
                         fails.append(f"{tag}: 没有板要构建（count=0）时下游「{name}」仍会运行，空 matrix 会报错")
+
+    # 工作流**不许直接执行板目录里的脚本**（`bash boards/<id>/gates/…`）。
+    # 板级镜像判据要挂镜像（losetup）、要 root，统一由 common/image-gate.sh ⑥ 在
+    # 已经提权的进程里调用；工作流里裸跑一遍 = 少一次提权，红在
+    # 「losetup: Permission denied」这种和本意完全无关的地方。
+    # 实测：K1 run 48958564196，⑥ 已经 ✅（image-gate 自备提权），第 7 步又原样跑一遍，
+    # 直接 Permission denied → 无 boot 分区。同一条判据两个调用点，必有一处缺前提。
+    for jname, job in jobs.items():
+        for step in _steps(job):
+            run = str((step or {}).get("run") or "")
+            if re.search(r"\bbash\s+\"?boards/", run):
+                fails.append(
+                    f"作业「{jname}」步骤「{(step or {}).get('name')}」直接执行板目录脚本 —— "
+                    f"板级判据只经 common/image-gate.sh ⑥（已提权）调用，工作流里别再跑一遍")
     return fails
 
 
@@ -378,6 +393,19 @@ jobs:
 """)
     if lint(single):
         fails.append("单板工作流（无 count / 无 board 输入）被误判：" + "; ".join(lint(single)[:2]))
+    # 第五负例：工作流里直接跑板目录脚本（绕过 image-gate ⑥ 的提权）
+    direct = yaml.safe_load(SELFTEST_FIXED)
+    direct["jobs"]["build"]["steps"] = (direct["jobs"]["build"].get("steps") or []) + [
+        {"name": "板级追加判据（板目录自带脚本）",
+         "run": 'bash "boards/kickpi-k1/gates/bootchain.sh" out/kickpi-k1/*.img\n'}]
+    if not any("直接执行板目录脚本" in f for f in lint(direct)):
+        fails.append("负例（工作流直接跑 board 脚本）没被抓到 —— 提权会漏一次")
+    # 正例：只经 common/*.sh（提权在那一层做）不该被判红
+    via_common = yaml.safe_load(SELFTEST_FIXED)
+    via_common["jobs"]["build"]["steps"] = (via_common["jobs"]["build"].get("steps") or []) + [
+        {"name": "镜像自证", "run": 'bash common/image-gate.sh "${{ matrix.board }}" out/x.img\n'}]
+    if any("直接执行板目录脚本" in f for f in lint(via_common)):
+        fails.append("正例（经 common/ 调用）被误判")
 
     # 第五负例：gate 的 checkout 少了 fetch-depth: 0（浅克隆 → 分片静默变 0 板）。
     # 正例必须先确认不假红，否则这条判据只是噪声。

@@ -115,10 +115,6 @@ jobs:
           LABEL="$(python3 common/board.py get hinlink-h88k base.label)"
           bash common/image-gate.sh hinlink-h88k "out/hinlink-h88k/fnos_Mainland-PE_arm_12_${LABEL}.img"
 
-      - name: 板级追加判据（板目录自带脚本）
-        run: |
-          EXTRA="$(python3 common/board.py get hinlink-h88k gates.image_extra)"
-          if [ -n "$EXTRA" ]; then bash "boards/hinlink-h88k/$EXTRA" out/hinlink-h88k/*.img; else echo "（本板无追加判据）"; fi
 
       - name: 上传产物
         uses: actions/upload-artifact@v4

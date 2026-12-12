@@ -115,10 +115,6 @@ jobs:
           LABEL="$(python3 common/board.py get lyt-t68m base.label)"
           bash common/image-gate.sh lyt-t68m "out/lyt-t68m/fnos_Mainland-PE_arm_12_${LABEL}.img"
 
-      - name: 板级追加判据（板目录自带脚本）
-        run: |
-          EXTRA="$(python3 common/board.py get lyt-t68m gates.image_extra)"
-          if [ -n "$EXTRA" ]; then bash "boards/lyt-t68m/$EXTRA" out/lyt-t68m/*.img; else echo "（本板无追加判据）"; fi
 
       - name: 上传产物
         uses: actions/upload-artifact@v4
