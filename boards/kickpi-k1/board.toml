@@ -77,7 +77,15 @@ rootfs = "hooks/rootfs.sh"
 # 有 → 给 file + 期望值（common/board-json-check.py 按它复核）；
 # 没有 → 写 omit_reason（为什么没有）。沉默不算表态：跳过≠通过。
 [board_json]
-omit_reason = "旧仓 lyw-kf 从未产出 board.json（LED/风扇 sysfs 路径未在本板取证）—— 不臆造，待实机取证后补"
+file = "assets/board.json"
+model_id = "kickpi,k1"
+model_name = "KICKPI K1"
+require = ["led"]
+# LED 段：sysfs 名必须是 DTB 里**真实存在**的名字 —— common/led-gate.py 用 fdtget 从
+# 产出的 DTB 取 /leds 下的 label/节点名来交叉验证，写错就红。
+# 本板 work-led 节点没有 label，所以 /sys/class/leds 下的名字是节点名 work-led（不是 work）。
+# 同节点集里的 gpio1a4…/fan 不声明：前者是厂商 DTB 残留的裸 GPIO，后者是风扇。
+led = [{ name = "WORK-LED", sysfs = "work-led", trigger = "heartbeat" }]
 
 [rknn]
 omit_reason = "RK3568B2 单核 NPU：rknnlite 不存在「多核随机挑核」问题，钉核没有对象"

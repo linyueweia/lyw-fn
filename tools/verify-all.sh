@@ -83,6 +83,12 @@ done
 printf '\n== LED 触发器模块生成器（common/ledconf.py）\n'
 if python3 common/ledconf.py --selftest; then :; else echo "   ✗ 自测不过"; FAIL=1; fi
 
+# LED 适配：DTB 里明明有 GPIO 灯、board.json 却没声明 —— 以前是静默跳过（rc=0），
+# 于是 K1/T68M 一路绿到底，灯按 DTB 初态亮着，看起来像适配好了。
+# 判据只在 common/led-gate.py 一处，镜像侧由 image-gate 用**产出的 DTB** 交叉验证。
+printf '\n== LED 适配判据（common/led-gate.py）\n'
+if python3 common/led-gate.py --selftest; then :; else echo "   ✗ 自测不过"; FAIL=1; fi
+
 printf '\n== Python / shell 语法\n'
 if python3 - <<'PY'
 import ast, glob, sys

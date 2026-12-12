@@ -1,0 +1,14 @@
+{
+  "model": {
+    "id": "kickpi,k1",
+    "name": "KICKPI K1"
+  },
+  "led": [
+    {
+      "name": "WORK-LED",
+      "sysfs": "work-led",
+      "trigger": "heartbeat",
+      "note": "来源：本板 DTS 的 /leds/work-led（gpios = GPIO0_D5/pin29，linux,default-trigger = \"heartbeat\"）。该节点**没有 label**，所以 /sys/class/leds 下的名字取节点名 work-led —— 写成 work 或 WORK-LED 飞牛都找不到，led-set 静默跳过。同节点集里另有 gpio1a4/gpio4c4/… 十来个 default-state=off 的裸 GPIO（厂商 DTB 残留，不是面板灯）和 fan（风扇），一律不声明。heartbeat 是内建触发器，不需要预加载模块。"
+    }
+  ]
+}

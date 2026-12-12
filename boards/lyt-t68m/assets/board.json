@@ -1,0 +1,21 @@
+{
+  "model": {
+    "id": "lyt,t68m",
+    "name": "LYT T68M"
+  },
+  "led": [
+    {
+      "name": "POWER-LED",
+      "sysfs": "green:power",
+      "trigger": "default-on",
+      "default": 1,
+      "note": "来源：本板 DTS 的 /leds/power（label = \"green:power\"，color = green，function = power，default-state = on，gpios = GPIO0_C6）。有 label 时 /sys/class/leds 下的名字取 **label**，不是节点名 power —— 写 power 飞牛会找不到。电源灯常亮，与 DTB 的 default-state 一致。"
+    },
+    {
+      "name": "STATE-LED",
+      "sysfs": "red:state",
+      "trigger": "heartbeat",
+      "note": "来源：本板 DTS 的 /leds/state（label = \"red:state\"，color = red，function = status，default-state = on，gpios = GPIO0_C5）。DTB 只给了 default-state=on，没有任何默认触发器；这里选 heartbeat 是按 function=status 的语义把它做成「系统在跑」的运行灯（同 K1 的 work-led、dc-a588 的 work），不是测温/取证的数值。若实机观察要求常亮，把 trigger 改成 default-on 即可，不必动别处。"
+    }
+  ]
+}

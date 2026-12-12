@@ -273,6 +273,20 @@ if [[ -n "$BJ" && -f "$P1/board.json" ]]; then
     ck "board.json 与板目录那份逐字节一致" "$(sha256sum "$P1/board.json" | awk '{print $1}')" "$(sha256sum "$BD/$BJ" | awk '{print $1}')"
     python3 "$ROOT/common/board-json-check.py" "$P1/board.json" "$BOARD" --quiet && ok "board.json 判据通过" || bad "board.json 判据未通过"
 fi
+
+# LED 适配判据：「**DTB 里有 GPIO 灯，board.json 就必须声明**」——跳过 ≠ 通过。
+# ⑤ 里那段 LED 判据只管「声明了模块类 trigger 就必须预加载模块」，没有 board.json 的板
+# 它整个跳过；再加上板子连 board.json 都没有时更没人看 —— 于是 K1 / T68M 这种
+# 「DTB 里写死了 work-led / green:power，却没人管」的板一路绿到底：灯按 DTB 初态亮着，
+# 装到机器上看起来「亮着、像适配好了」，实际飞牛 led-set 根本不知道有这盏灯，
+# OTA 换基镜像/换内核后行为不可控。2026-12-12 实测这两板的 DTB 里确有 gpio-leds。
+# 判据只在 common/led-gate.py 一处实现（含 --selftest），这里不加第二份。
+LED_BJ="$P1/board.json"; [[ -f "$LED_BJ" ]] || LED_BJ=-
+if python3 "$ROOT/common/led-gate.py" "$P1/dtb/rockchip/$DTB_NAME" "$LED_BJ"; then
+    ok "LED 适配判据通过（DTB 的 GPIO 灯与 board.json 声明一致）"
+else
+    bad "LED 适配判据未通过 —— 灯没适配好：DTB 里有 GPIO 灯，但 board.json 没声明或名字写错"
+fi
 umount "$P1"; P1=""
 
 P2="$(mktemp -d)"; mount "${LOOP}p2" "$P2" || { echo "✗ 挂载 p2 失败" >&2; exit 2; }

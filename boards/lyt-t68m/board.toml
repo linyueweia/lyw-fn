@@ -14,7 +14,8 @@ soc = "rk3568"
 model_id = "lyt,t68m"
 model_name = "LYT T68M"
 
-# 成熟度：本板是起点仓，**偏离标准范式**（完整 dump DTS + 无 board.json）。
+# 成熟度：本板是起点仓，**偏离标准范式**（4056 行完整 dump DTS）。
+# board.json 的 **LED 段已于 2026-12-12 按 DTB 补齐**；风扇曲线仍待实机测温（S8）。
 # board.py 会强制要求 legacy 板给出偏离清单，免得后来者把它当模板抄。
 [meta]
 legacy = true
@@ -83,7 +84,15 @@ wants = "multi-user.target.wants"
 
 # ── 框架要求：每块板对 board_json / rknn 必须显式表态 ─────────────────────
 [board_json]
-omit_reason = "旧仓 xck-nas 无 board.json；本板待补（见 docs/待对齐.md 的 S8 项）"
+file = "assets/board.json"
+model_id = "lyt,t68m"
+model_name = "LYT T68M"
+require = ["led"]
+# LED 段有 DTB 铁证（/leds/power 与 /leds/state 都带 label，sysfs 名取 label）；
+# 风扇段**仍然不写**：起转/全速温度点要实机测温，编数字等于把猜的值伪装成事实
+# （见 docs/待对齐.md 的 S8）。
+led = [{ name = "POWER-LED", sysfs = "green:power", trigger = "default-on" },
+       { name = "STATE-LED", sysfs = "red:state", trigger = "heartbeat" }]
 
 [rknn]
 omit_reason = "RK3568 单核 NPU，钉核无对象（同 K1 口径）"
