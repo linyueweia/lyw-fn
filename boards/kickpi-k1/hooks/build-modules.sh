@@ -235,9 +235,9 @@ if [[ -n "$WIFI_SRC" ]]; then
         [[ -d "$WD" ]] || { echo "✗ 解包后 $WD 不是目录"; exit 1; }
         [[ -f "$WD/Makefile" ]] \
             || { echo "✗ 解包后 $WD 里没有 Makefile（包层级不对？期望顶层就是驱动树）"; exit 1; }
-        echo "  ✓ 已解包仓内源码包（$(find "$WD" -type f | wc -l) 个文件）"
+        echo "  ✓ 已解包仓内源码包（$(find "$WD" -type f | wc -l) 个文件，sha256 $(sha256sum "$WIFI_SRC" | cut -c1-16)…）"
     fi
-    # 必须转成绝对路径：下面 git apply 是在 ( cd "$WD" && … ) 里跑的，
+    # 必须转成绝对路径：下面补丁校验是在 ( cd "$WD" && … ) 里跑的，
     # 相对路径会被解析到 wifi 源码目录下 → 补丁打不开（6 次 CI 都在这里静默失败，
     # 旧写法只 echo ⚠ 继续出图，SWT6621S 三模块从没产出过）。
     # 补丁在【板根】patches/，不是 hooks/patches/ —— 本脚本住在 hooks/ 下，
@@ -248,23 +248,41 @@ if [[ -n "$WIFI_SRC" ]]; then
         echo "✗ 缺少 patches/wifi-6.18-port.patch（SWT6621S 三模块无法产出）"; exit 1
     fi
     # 补丁只允许落在两种「已知状态」之一，其余一律红：
-    #   (a) 源码是上游原样 → 正向 apply 成功；
-    #   (b) 源码包已含该补丁 → 反向 apply 校验成功（说明它确实等于「上游基线 + 本补丁」）。
+    #   (a) 源码是上游原样 → 正向校验通过 → 打上；
+    #   (b) 源码包已含该补丁 → 反向校验通过（= 它确实等于「上游基线 + 本补丁」）→ 跳过。
     # 为什么要有 (b)：仓内 tar 是**已打好补丁的成品源码**，因为设备端 OTA 自愈
-    # （modules/ota/modules-ensure.sh）直接 tar 解包就 make —— 设备上不能假设有 git/patch。
-    # 所以"补丁已在包里"是设计状态，不是错误；但必须当场证明，不能靠"apply 失败就跳过"
-    # 那种写法（那会把"包被换成了别的版本"一起放过去，SWT6621S 三模块静默消失）。
-    if ( cd "$WD" && git apply --check "$PATCH" ) 2>/dev/null; then
-        ( cd "$WD" && git apply "$PATCH" ) \
-            || { echo "✗ wifi-6.18-port.patch 应用失败"; exit 1; }
-        echo "  ✓ 已应用 6.18 移植补丁（源码为上游原样）"
-    elif ( cd "$WD" && git apply -R --check "$PATCH" ) 2>/dev/null; then
-        echo "  · 源码包已含 6.18 移植补丁（反向校验通过 = 与「上游基线+补丁」一致），不再重复施加"
-    else
-        echo "✗ wifi-6.18-port.patch 既不适用也不可撤（源码版本不符）→ SWT6621S 三模块不会产出"
-        ( cd "$WD" && git apply --check --verbose "$PATCH" ) 2>&1 | tail -20 || true
-        exit 1
+    # （modules/ota/modules-ensure.sh）直接解包就 make —— 设备上不能假设有 git/patch。
+    # "补丁已在包里"是设计状态，不是错误；但必须当场证明，不能写成"apply 失败就跳过"
+    # （那会把"包被换成了别的版本"一起放过去，SWT6621S 三模块静默消失）。
+    #
+    # 为什么主判用 patch(1) 而不是 git apply：git apply 会校验 `index … 100755` 的文件模式，
+    # 而 tar 里存的是 644，同一份内容在不同 git 版本/平台上判定不一致（run 48951208037：
+    # 本地 Windows git 2.55 正反都过，CI Ubuntu git 2.4x 两个都判不过）。patch(1)
+    # 只看文本、不管模式，-F0 关掉模糊匹配保持严格。git 只留作真正的施加手段。
+    if ! command -v patch >/dev/null 2>&1; then
+        echo "  · 缺 patch(1)，尝试安装"; apt-get install -y -qq patch >/dev/null 2>&1 || true
     fi
+    STATE=""
+    if ( cd "$WD" && patch -p1 -F0 --dry-run -f <"$PATCH" ) >"$WORK/patch-fwd.log" 2>&1; then
+        STATE=fresh
+    elif ( cd "$WD" && patch -p1 -R -F0 --dry-run -f <"$PATCH" ) >"$WORK/patch-rev.log" 2>&1; then
+        STATE=already
+    fi
+    case "$STATE" in
+        fresh)
+            ( cd "$WD" && patch -p1 -F0 -f --no-backup-if-mismatch <"$PATCH" >"$WORK/patch-apply.log" 2>&1 ) \
+                || { echo "✗ wifi-6.18-port.patch 施加失败（$WORK/patch-apply.log 尾 10 行）"
+                     tail -10 "$WORK/patch-apply.log"; exit 1; }
+            echo "  ✓ 已应用 6.18 移植补丁（源码为上游原样）" ;;
+        already)
+            echo "  · 源码包已含 6.18 移植补丁（反向校验通过 = 与「上游基线+补丁」一致），不再重复施加" ;;
+        *)
+            echo "✗ wifi-6.18-port.patch 既不适用也不可撤（源码版本不符）→ SWT6621S 三模块不会产出"
+            echo "  · 源码包指纹: $(sha256sum "$WIFI_SRC" | cut -d' ' -f1)（对照 modules/SHA256SUMS）"
+            echo "  · 正向 dry-run 尾 8 行:"; tail -8 "$WORK/patch-fwd.log" 2>/dev/null || true
+            echo "  · 反向 dry-run 尾 8 行:"; tail -8 "$WORK/patch-rev.log" 2>/dev/null || true
+            exit 1 ;;
+    esac
     MKLOG="$WORK/wifi-make.log"
     if make "${MAKEFLAGS_COMMON[@]}" M="$WD" \
         CONFIG_SEEKWAVE_BSP_DRIVERS=m CONFIG_SKW_NO_CONFIG=y CONFIG_SKW_SDIOHAL=m \

@@ -88,7 +88,7 @@ fi
 BM="$BD/hooks/build-modules.sh"
 shape_ok=1
 grep -q 'tar -xzf' "$BM" 2>/dev/null || { bad "build-modules.sh 没有 tar -xzf 解包分支（仓内源码包会被 cp 成文件）"; shape_ok=0; }
-grep -q 'git apply -R --check' "$BM" 2>/dev/null || { bad "build-modules.sh 没有「补丁已含」的反向校验（无法区分『已打补丁』与『版本不符』）"; shape_ok=0; }
+grep -q 'patch -p1 -R -F0 --dry-run' "$BM" 2>/dev/null || { bad "build-modules.sh 没有「补丁已含」的反向校验（无法区分『已打补丁』与『版本不符』）"; shape_ok=0; }
 grep -q '\[\[ -d "\$WD" \]\]' "$BM" 2>/dev/null || { bad "build-modules.sh 解包后没断言 \$WD 是目录"; shape_ok=0; }
 if awk '/cp -a "\$WIFI_SRC" "\$WD"[[:space:]]*$/ && $0 !~ /^[[:space:]]*#/ {found=1} END{exit !found}' "$BM"; then
     bad "build-modules.sh 仍把 \$WIFI_SRC 直接 cp -a 到 \$WD（tar 包会变成文件）"; shape_ok=0

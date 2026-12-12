@@ -16,7 +16,7 @@ wifi-src.tar.gz 来源与重新生成（不要手改，按下面命令重打）
 包内源码 = 「上游钉住基线 + 本仓补丁」的成品。
 理由：设备端 OTA 自愈（modules/ota/modules-ensure.sh）解包就 make，
      设备上不能假设有 git / patch。
-校验：`git apply -R --check patches/wifi-6.18-port.patch` 在解包目录里必须成功
+校验：`patch -p1 -R -F0 --dry-run < patches/wifi-6.18-port.patch` 在解包目录里必须成功
      —— 反向能撤，才证明「包 == 基线 + 补丁」。CI 每次构建都做这个断言。
 
 重新生成（可复现：同样输入 → 同样 sha256）
