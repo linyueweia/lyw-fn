@@ -65,14 +65,21 @@ need_root() {
 #==========================================================================
 selftest() {
     local T; T="$(mktemp -d)" || return 1
-    local ok=0 bad=0 skip=0
+    local ok=0 bad=0
+    local LIB out
+    LIB="$(readlink -f "${BASH_SOURCE[0]}")"
 
-    cat >"$T/probe.sh" <<'EOS'
+    # 探针脚本：库路径**内联写死**，不能作为参数传 —— need_root 会 exec 自己，
+    # 重启后 $@ 只剩业务参数；若库路径占着 $1，重启后就变成 `source alpha`。
+    # （本条自测第一版就是这么错的：本机跳过看不到，CI 一跑立刻炸 —— 又一次
+    #  「跑不到的路径等于不存在」，只是这次坐在判据自己身上。）
+    # 未加引号的 heredoc：$LIB 展开成绝对路径，\$@ / \$* 保持字面量。
+    cat >"$T/probe.sh" <<EOS
 #!/usr/bin/env bash
 set -euo pipefail
-source "$1"; shift
-need_root "$@"
-printf 'UID=%s ARGS=%s\n' "$(id -u)" "$*"
+source "$LIB"
+need_root "\$@"
+printf 'UID=%s ARGS=%s\n' "\$(id -u)" "\$*"
 EOS
 
     if ! command -v losetup >/dev/null 2>&1; then
@@ -90,11 +97,8 @@ EOS
         return 0
     fi
 
-    local LIB out
-    LIB="$(readlink -f "${BASH_SOURCE[0]}")"
-
     # ① 参数原样传递：带空格的参数不能被拆开（拆了就是「板名丢了」那类静默错）
-    out="$(bash "$T/probe.sh" "$LIB" alpha "b c" 2>&1)" || true
+    out="$(bash "$T/probe.sh" alpha "b c" 2>&1)" || true
     if [[ "$out" == *"ARGS=alpha b c"* ]]; then
         echo "  ✓ 提权后参数原样传递（含空格）"; ok=$((ok+1))
     else
@@ -110,7 +114,7 @@ EOS
 
     # ③ 比较器本身必须会红：把 need_root 调用删掉，uid 就不该是 0
     sed 's/^need_root /: need_root /' "$T/probe.sh" >"$T/probe2.sh"
-    out="$(bash "$T/probe2.sh" "$LIB" alpha 2>&1)" || true
+    out="$(bash "$T/probe2.sh" alpha 2>&1)" || true
     if [[ "$out" != "UID=0 ARGS="* ]]; then
         echo "  ✓ 不提权时 uid 不是 0（证明确实是 need_root 起的作用）"; ok=$((ok+1))
     else
