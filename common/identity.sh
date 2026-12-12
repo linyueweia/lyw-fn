@@ -14,6 +14,11 @@
 # 用法：
 #   bash common/identity.sh --img IMG --out-env identity.env [--parts 1,2] [--renew-fs true]
 # 输出：--out-env 里写 NEW_FS_UUID / NEW_P1_PTUUID / NEW_P2_PTUUID（shell 可 source）
+#
+# root-guard: caller
+#   本脚本只从 common/assemble.sh 里调用，而那个脚本已经 need_root 提过权了。
+#   不在这里重复提权：多一层 exec sudo 会让 trap/清理在两层进程里各跑一遍，
+#   挂载中的 loop 设备反而更容易漏掉。tools/root-entry-lint.py 认这行声明。
 #==========================================================================
 set -euo pipefail
 

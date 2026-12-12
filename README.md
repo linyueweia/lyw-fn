@@ -79,7 +79,8 @@ common/
   repo-static.sh      # 仓内静态材料门禁（所有板共用：eMMC 劫持/extlinux/整链大件/固定 /tmp）
   fix-rknn-core.sh    # NPU 钉核（所有 RK3588 板共用；差异只在 board.json 的 npu[0].core_mask）
   rknn-core-gate.py   # NPU 钉核判据：契约 core_mask 必须与 DTB 核形态一致
-tools/                # 契约门禁、工作流生成、分片策划、编排推演、链接审计
+  lib/need-root.sh    # 需要 root 的脚本统一入口（自己 exec sudo 重启，不指望调用方记得）
+tools/                # 契约门禁、工作流生成、分片策划、编排推演、链接审计、提权入口检查
 templates/            # 每板工作流模板（生成物）
 docs/pitfalls/        # 统一坑库（飞牛线）
 ```
@@ -153,6 +154,7 @@ python3 tools/contract-gate.py && python3 tools/plan-boards.py
 | DTB | `common/build-dtb.sh` + `boards/*/gates/` | SoC 级串不对、节点缺失、panfrost/panthor 抢绑、/chosen 带 bootargs |
 | 引导 | `common/p1-contract.sh` | boot.scr 要读的 env 缺失、我们写的 env 全都不生效、生效那份的 `fdtfile` 指向别的 DTB、内核名与脚本口径分叉、按 `$soc` 分支却没给 `soc=`（串口哑掉） |
 | 镜像 | `common/image-gate.sh` | GPT、载荷窗口逐字节、三件落盘、mask 双形态、注入件 sha/mode、fstab 锚定 |
+| 提权 | `common/lib/need-root.sh` + `tools/root-entry-lint.py` | 用到 losetup/mount 的脚本没自备提权（CI 上五板同红那种）；`--selftest` 排在提权之后（自测从此要 sudo） |
 | 编排 | `tools/plan-boards.py` + `tools/workflow-plan-lint.py` | 依赖 skipped 连带假绿、浅克隆分片失效、生成物漂移 |
 
 每道门禁都自带负例自测（`--selftest`）：**判据不能红，就等于没查**。

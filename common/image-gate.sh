@@ -159,6 +159,13 @@ PY
 
 if [[ " $* " == *" --selftest "* ]]; then selftest; exit $?; fi
 
+# 镜像自证要 losetup + mount p1/p2 —— 只有 root 能做。
+# 必须在 --selftest 提前退出【之后】：自测用假树，绝不能变成要 sudo。
+# 否则 CI 的 gate 作业跑到这一条会卡在权限上，而它本来该证明判据会红。
+# shellcheck source=common/lib/need-root.sh
+source "$ROOT/common/lib/need-root.sh"
+need_root "$@"
+
 BOARD="${1:-}"; IMG="${2:-}"; MAN="${3:-}"
 [[ -n "$BOARD" && -n "$IMG" ]] || { echo "用法: image-gate.sh <board> <img> [--manifest path] | --selftest" >&2; exit 2; }
 

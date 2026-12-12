@@ -13,8 +13,16 @@
 #==========================================================================
 set -euo pipefail
 
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
 IMG="${1:?用法: probe-accel-of-match.sh <base.img> [dtb]}"
 DTB="${2:-}"
+
+# 要挂载基镜像读内核模块，只有 root 能做。独立工具 → 自己提权，
+# 不指望调用方记得加 sudo。
+# shellcheck source=common/lib/need-root.sh
+source "$ROOT/common/lib/need-root.sh"
+need_root "$@"
 
 WORK="$(mktemp -d)"
 LOOP=""

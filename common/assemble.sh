@@ -38,6 +38,13 @@ BD="$ROOT/boards/$BOARD"
 python3 "$ROOT/common/board.py" verify "$BOARD" >/dev/null || {
     python3 "$ROOT/common/board.py" verify "$BOARD" >&2; exit 1; }
 
+# 装配必须 root：losetup -fP / mount p1 / 写 p2 文件系统，一个都躲不掉。
+# 提权放在【所有不需要 root 的诊断之后】—— 板名写错、契约不合规时先报清楚，
+# 别让人在一堆 sudo 提示里猜是哪一步有问题。
+# shellcheck source=common/lib/need-root.sh
+source "$ROOT/common/lib/need-root.sh"
+need_root "$@"
+
 bget() { python3 "$ROOT/common/board.py" get "$BOARD" "$1"; }
 # 数组 / 字典型键走专用子命令：用 tr 去拆 JSON 会被引号和空格咬到
 blist() { python3 "$ROOT/common/board.py" list "$BOARD" "$1"; }
