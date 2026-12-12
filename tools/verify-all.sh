@@ -50,6 +50,8 @@ run "root 入口都自备提权"          python3 tools/root-entry-lint.py
 run "引导契约反查负例自测"        bash common/p1-contract.sh --selftest
 
 # 仓内静态材料（通用五类）：所有板共用一份判据
+# 自测先跑：④「放行契约声明件」写反成「永远放行」在真仓上也是绿的（真仓本就没有多余大件）
+run "仓内静态材料判据自测"        bash common/repo-static.sh --selftest
 run "仓内静态材料门禁"            bash common/repo-static.sh
 
 # 板级特有静态判据（契约 [gates].repo 声明的才跑）
