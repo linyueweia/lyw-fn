@@ -67,6 +67,22 @@ sys.exit(0 if h[:2] == b'\x1f\x8b' or h[0x38:0x3c] == b'ARM\x64' else 1)
 PY
 }
 
+# 清单取值。**不许用 eval**：调用方写 `mj d['image_size']`，bash 会把单引号吃掉
+# → 实际传进来的是 `d[image_size]` → eval 去求值一个叫 image_size 的名字 →
+# NameError，期望值变空串，判据永远红（2026-12-12 run #18 镜像自证，六板同红）。
+# 改成点路径（partitions.p1_partuuid），值不存在输出空串，由 ck 判不一致。
+mj() {
+    python3 - "$MAN" "$1" <<'PY'
+import json, sys
+cur = json.load(open(sys.argv[1]))
+for part in sys.argv[2].split("."):
+    cur = cur.get(part) if isinstance(cur, dict) else None
+    if cur is None:
+        break
+print("" if cur is None else cur)
+PY
+}
+
 # ── 负例自测：不需要 root、不需要真镜像 ───────────────────────────────────
 # 判据全是纯字节运算，假件足以证明「坏了会红」。真镜像跑一次要下载 100+ MiB
 # 再 losetup + mount，成本高到没人愿意在每次改动时跑 —— 那自测就等于没有。
@@ -137,6 +153,18 @@ PY
     [[ -n "$(j_env_get "$T/env_initrd.txt" initrdfile)" ]] \
         && sp "带 initrdfile → 判据会红" || sf "initrdfile 没抓到"
 
+    echo "--- ⑤ 清单取值（mj）：数据源坏了，所有「与清单一致」都会变成永远红或永远空"
+    # 这一段是补上来的：run #18 里 mj 因为 eval + 单引号挂了，六板的镜像自证
+    # 全部报 NameError，而当时的自测根本不碰 mj —— 判据自己坏了，自测仍绿。
+    local OLD_MAN="${MAN:-}"
+    MAN="$T/man.json"
+    printf '%s' '{"image_size":123,"image_sha256":"ab","partitions":{"p1_partuuid":"p1v"},"payload":{"offset":17408}}' > "$MAN"
+    want "mj 取顶层字段"           "$(mj image_size)"              "123"
+    want "mj 取嵌套字段"           "$(mj partitions.p1_partuuid)"  "p1v"
+    want "mj 不存在的键 → 空串"    "$(mj nope)"                    ""
+    want "mj 深一层嵌套"           "$(mj payload.offset)"          "17408"
+    MAN="$OLD_MAN"
+
     echo "--- ④ 内核形态"
     python3 - "$T" <<'PY'
 import sys, os
@@ -179,7 +207,6 @@ MAN="${MAN:-$(dirname "$IMG")/image-manifest.json}"
 bget() { python3 "$ROOT/common/board.py" get "$BOARD" "$1"; }
 truthy() { [[ "${1,,}" == "true" ]]; }
 
-mj() { python3 -c "import json,sys;d=json.load(open(sys.argv[1]));print(eval(sys.argv[2]))" "$MAN" "$1"; }
 
 LOOP=""; P1=""; P2=""
 cleanup() {
@@ -194,21 +221,21 @@ trap cleanup EXIT
 echo "==== 镜像自证（$BOARD）: $IMG ===="
 
 step "① 清单自洽"
-ck "镜像尺寸与清单一致" "$(stat -c%s "$IMG")" "$(mj d['image_size'])"
-ck "镜像 sha256 与清单一致" "$(sha256sum "$IMG" | awk '{print $1}')" "$(mj d['image_sha256'])"
+ck "镜像尺寸与清单一致" "$(stat -c%s "$IMG")" "$(mj image_size)"
+ck "镜像 sha256 与清单一致" "$(sha256sum "$IMG" | awk '{print $1}')" "$(mj image_sha256)"
 
 step "② GPT 自洽 + 分区身份"
 if python3 "$ROOT/common/gpt-fix.py" "$IMG" >/tmp/gpt-diag.txt 2>&1; then ok "GPT 全字段自洽（诊断模式通过）"; else
     bad "GPT 不自洽 —— 内核会整表拒绝，卡死 Waiting for root device"; sed 's/^/     /' /tmp/gpt-diag.txt | tail -8; fi
-ck "p1 PARTUUID 与清单一致" "$(python3 "$ROOT/common/gpt-fix.py" --print-partuuid 1 "$IMG" 2>/dev/null | head -1)" "$(mj d['partitions']['p1_partuuid'])"
-ck "p2 PARTUUID 与清单一致" "$(python3 "$ROOT/common/gpt-fix.py" --print-partuuid 2 "$IMG" 2>/dev/null | head -1)" "$(mj d['partitions']['p2_partuuid'])"
+ck "p1 PARTUUID 与清单一致" "$(python3 "$ROOT/common/gpt-fix.py" --print-partuuid 1 "$IMG" 2>/dev/null | head -1)" "$(mj partitions.p1_partuuid)"
+ck "p2 PARTUUID 与清单一致" "$(python3 "$ROOT/common/gpt-fix.py" --print-partuuid 2 "$IMG" 2>/dev/null | head -1)" "$(mj partitions.p2_partuuid)"
 
 step "③ u-boot 载荷窗口"
-if truthy "$(mj d['payload']['inherit_base'])"; then
+if truthy "$(mj payload.inherit_base)"; then
     echo "  · 本板沿用基镜像引导件（契约声明），跳过逐字节比对"
 else
-    OFF="$(mj d['payload']['offset'])"; WIN="$(mj d['payload']['window'])"
-    ck "载荷窗口 [${OFF},${WIN}) 逐字节" "$(j_win_sha "$IMG" "$OFF" "$WIN")" "$(mj d['payload']['sha256'])"
+    OFF="$(mj payload.offset)"; WIN="$(mj payload.window)"
+    ck "载荷窗口 [${OFF},${WIN}) 逐字节" "$(j_win_sha "$IMG" "$OFF" "$WIN")" "$(mj payload.sha256)"
     if j_magic_ok "$IMG"; then ok "GPT/RKNS/FIT 魔数在位"
     else bad "魔数缺失（窗口写偏或载荷格式不对）"; fi
 fi
@@ -219,11 +246,11 @@ P1="$(mktemp -d)"; mount "${LOOP}p1" "$P1" || { echo "✗ 挂载 p1 失败" >&2;
 
 step "④ p1 板级三件"
 DTB_NAME="$(bget dtb.name)"
-ck "DTB 落盘" "$( [[ -f "$P1/dtb/rockchip/$DTB_NAME" ]] && sha256sum "$P1/dtb/rockchip/$DTB_NAME" | awk '{print $1}' )" "$(mj d['dtb']['sha256'])"
+ck "DTB 落盘" "$( [[ -f "$P1/dtb/rockchip/$DTB_NAME" ]] && sha256sum "$P1/dtb/rockchip/$DTB_NAME" | awk '{print $1}' )" "$(mj dtb.sha256)"
 
-ENV_FILES="$(mj d['env']['files'])"
+ENV_FILES="$(mj env.files)"
 [[ -n "$ENV_FILES" && "$ENV_FILES" != "[]" ]] || ENV_FILES="['fnEnv.txt']"
-FDT="$(mj d['env']['fdtfile'])"
+FDT="$(mj env.fdtfile)"
 for ef in $(python3 -c "print(' '.join(eval(\"$ENV_FILES\")))"); do
     [[ -f "$P1/$ef" ]] || { bad "缺引导 env $ef"; continue; }
     ck "$ef fdtfile" "$(j_env_get "$P1/$ef" fdtfile)" "$FDT"
