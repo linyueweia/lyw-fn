@@ -127,6 +127,28 @@ def check_board(bid, root=ROOT, boards_dir=None):
     if dig(c, "id") and dig(c, "id") != bid:
         errs.append("[%s] id=%r 与目录名不一致" % (bid, dig(c, "id")))
 
+    # ⑦ 钩子不许按 hooks/ 相对路径找板根件
+    #   同一类坑复现两次：run #21 是 modules/src/maxio.c，2026-12-12 K1 整机首次真跑
+    #   是 patches/wifi-6.18-port.patch。板级钩子住在 <board>/hooks/，所以
+    #   `$(dirname "$0")/<dir>` 永远指向 hooks/<dir>（不存在）；合法写法只有
+    #   `${FN_BOARD_DIR}/<dir>` 或 `$(dirname "$0")/../<dir>`。
+    hooks_dir = os.path.join(bd, "hooks")
+    if os.path.isdir(hooks_dir):
+        for hf in sorted(os.listdir(hooks_dir)):
+            if not hf.endswith(".sh"):
+                continue
+            for i, ln in enumerate(io.open(os.path.join(hooks_dir, hf), encoding="utf-8",
+                                           errors="replace", newline=""), 1):
+                s = ln.strip()
+                if not s or s.startswith("#"):
+                    continue
+                for d in ("modules", "patches", "assets", "dts", "refs", "gates", "uboot", "docs"):
+                    if ('$(dirname "$0")/' + d) in s or ("pwd)/" + d) in s:
+                        errs.append('[%s] hooks/%s:%d 按 hooks/ 相对路径找板根的 %s/ '
+                                    '—— 应为 ${FN_BOARD_DIR}/%s 或 $(dirname "$0")/../%s'
+                                    % (bid, hf, i, d, d, d))
+                        break
+
     if legacy:
         notes.append("[%s] legacy 板（起点仓）：骨架缺口按 %s 的清单处理，不计入硬红"
                      % (bid, (c.get("meta") or {}).get("legacy_notes") or "legacy_notes"))
@@ -288,6 +310,21 @@ dts = ["gates/dts-gate.sh"]
         bad("mismatch", lambda s: s.replace('dts = "dts/rk3588-t.dts"', 'dts = "dts/other.dts"'),
             "基名不一致")
 
+        # ⑦ 钩子按 hooks/ 相对路径找板根件 → 红（run #21 与 K1 整机首跑两次复现）
+        mk(t, "badhook")
+        hp = os.path.join(t, "boards", "badhook", "hooks")
+        os.makedirs(hp, exist_ok=True)
+        io.open(os.path.join(hp, "x.sh"), "w", encoding="utf-8", newline="\n").write(
+            '#!/bin/bash\nP="$(cd "$(dirname "$0")" && pwd)/patches/a.patch"\n')
+        got = run(t, "badhook")
+        if "按 hooks/ 相对路径" not in got:
+            fails.append("钩子按 hooks/ 相对路径找 patches/：没抓到（实得 %r）" % (got or "通过"))
+        io.open(os.path.join(hp, "x.sh"), "w", encoding="utf-8", newline="\n").write(
+            '#!/bin/bash\nP="${FN_BOARD_DIR}/patches/a.patch"\nQ="$(dirname "$0")/../modules/a.c"\n')
+        got = run(t, "badhook")
+        if "按 hooks/ 相对路径" in got:
+            fails.append("合法写法（FN_BOARD_DIR / ../）被误判：%s" % got)
+
         # 目录骨架：删掉 refs/ 必须红
         d = tempfile.mkdtemp(prefix="fwl-nodir-", dir=t)
         mk(t, "nodir2")
@@ -312,7 +349,7 @@ dts = ["gates/dts-gate.sh"]
         print("✗ " + f, file=sys.stderr)
     if fails:
         return 1
-    print("✓ framework-lint 自测通过（正例 1 / 负例 7 / legacy 分流 2）")
+    print("✓ framework-lint 自测通过（正例 1 / 负例 8 / legacy 分流 2）")
     return 0
 
 

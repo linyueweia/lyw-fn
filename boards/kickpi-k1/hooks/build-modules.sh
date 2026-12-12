@@ -217,7 +217,10 @@ if [[ -n "$WIFI_SRC" ]]; then
     # 必须转成绝对路径：下面 git apply 是在 ( cd "$WD" && … ) 里跑的，
     # 相对路径会被解析到 wifi 源码目录下 → 补丁打不开（6 次 CI 都在这里静默失败，
     # 旧写法只 echo ⚠ 继续出图，SWT6621S 三模块从没产出过）。
-    PATCH="$(cd "$(dirname "$0")" && pwd)/patches/wifi-6.18-port.patch"
+    # 补丁在【板根】patches/，不是 hooks/patches/ —— 本脚本住在 hooks/ 下，
+    # `$(dirname "$0")/patches` 指到 hooks/patches（永不存在）。这是 run #21 那类
+    # 「按 hooks/ 相对路径找板内件」的第二次翻车（2026-12-12，K1 整机 run 首次真跑）。
+    PATCH="${FN_BOARD_DIR:-$(cd "$(dirname "$0")/.." && pwd)}/patches/wifi-6.18-port.patch"
     if [[ ! -f "$PATCH" ]]; then
         echo "✗ 缺少 patches/wifi-6.18-port.patch（SWT6621S 三模块无法产出）"; exit 1
     fi

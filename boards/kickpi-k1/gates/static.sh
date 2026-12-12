@@ -85,12 +85,35 @@ if [[ -f "$BD/modules/src/maxio.c" ]]; then
 else
     bad "缺 modules/src/maxio.c（maxio.ko 编不出来，双千兆口没有驱动）"
 fi
-if awk '$0 !~ /^[[:space:]]*#/ && /hooks\/modules|\$\(dirname "\$0"\)\/modules/ {found=1} END{exit !found}' \
-        "$BD/hooks/build-modules.sh" 2>/dev/null; then
-    bad "build-modules.sh 仍按 hooks/ 相对路径找件（应为 \${FN_BOARD_DIR}/modules/… 或 ../modules/…）"
-else
-    good "钩子里的板内件路径指向板根"
-fi
+# 判据写成"任何钩子脚本 × 任何板根目录"—— 原来只盯 build-modules.sh 的 modules/，
+# 于是 patches/ 从旁边溜过去了（2026-12-12 K1 整机首次真跑：✗ 缺少
+# patches/wifi-6.18-port.patch，而件明明在板根）。窄判据 = 只挡住你想到的那一个。
+#
+# 用 bash case 做子串判定，不用正则：这类模式里全是 $( ) " / ，正则要转义到看不清，
+# 写错一次就变"永远不命中"（比不写更坏）。
+# 合法写法两种：${FN_BOARD_DIR}/<dir>，或 $(dirname "$0")/../<dir>（往上跳一层）。
+ROOTDIRS="modules patches assets dts refs gates uboot docs"
+HIT=0
+for h in "$BD"/hooks/*.sh; do
+    [[ -f "$h" ]] || continue
+    n=0
+    while IFS= read -r ln; do
+        n=$((n + 1))
+        # 先去掉行首空白再判注释：缩进的 # 是注释，不是代码（这里栽过一次）
+        ln_t="${ln#"${ln%%[![:space:]]*}"}"
+        case "$ln_t" in '' | '#'*) continue ;; esac
+        for d in $ROOTDIRS; do
+            case "$ln" in
+                *'$(dirname "$0")/'$d* | *')/'$d*)
+                    echo "     $h:$n: $(echo "$ln" | sed 's/^[[:space:]]*//')"
+                    bad "$(basename "$h"):$n 按 hooks/ 相对路径找板根的 $d/ —— 应为 FN_BOARD_DIR/$d 或 dirname(+1 层)/$d"
+                    HIT=1
+                    break ;;
+            esac
+        done
+    done < "$h"
+done
+[[ $HIT -eq 0 ]] && good "钩子里的板内件路径都指向板根（不按 hooks/ 相对路径）"
 
 [[ $FAIL -eq 0 ]] && good "无废弃件 / 无构建期联网依赖"
 
