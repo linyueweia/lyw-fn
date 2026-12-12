@@ -3,7 +3,7 @@
 ## k1-ki-first32m.bin
 
 产地：`linyueweia/lyw-kf` @`7123a384ecc2983bc89c6eaafdd37d631510def3` 的
-`uboot/k1-ki-first32m.bin`（2026-12-12 搬进本仓；旧仓即将删库）。
+`uboot/k1-ki-first32m.bin`（2026-12-12 搬进本仓；旧仓已于 2026-12-12 删库）。
 
 - **全量前缀件**：文件头是原盘 GPT 区，有效载荷是 `[17408:]` 切片
 - 整份 sha256 = `cca4477c…`（契约 `[payload].sha256_source`）

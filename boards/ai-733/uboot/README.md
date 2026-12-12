@@ -3,7 +3,7 @@
 ## ai733-fnos-loader.bin.gz
 
 产地：`linyueweia/ai-ff` @`435d5bee1a2775ee30caa07d450ef3000ced26ab` 的 `uboot/ai733-fnos-loader.bin.gz`
-（2026-12-12 搬进本仓；旧仓即将删库，装配只认仓内这份，零网络）。
+（2026-12-12 搬进本仓；旧仓已于 2026-12-12 删库，装配只认仓内这份，零网络）。
 
 - 内容：原厂 idbloader + `u-boot.itb` 拼接件，gzip 压缩
 - gzip 文件 sha256 = `7025d3d6…`（契约 `[payload].sha256_source`）

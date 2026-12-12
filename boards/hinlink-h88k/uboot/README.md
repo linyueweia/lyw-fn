@@ -3,7 +3,7 @@
 ## h88k-istoreos2025-first32m.bin
 
 产地：`linyueweia/lyw-hk` @`93be51cf8a0b931133bb9034e8108d45b31444fc` 的
-`uboot/h88k-istoreos2025-first32m.bin`（2026-12-12 搬进本仓；旧仓即将删库）。
+`uboot/h88k-istoreos2025-first32m.bin`（2026-12-12 搬进本仓；旧仓已于 2026-12-12 删库）。
 
 - 大小 33537024 B —— 恰好等于 32MiB 窗口，不需要 trim/pad
 - sha256 = `7749c9b6…`（整份；无 `src_offset`，契约 `[payload].sha256` 即整份哈希）

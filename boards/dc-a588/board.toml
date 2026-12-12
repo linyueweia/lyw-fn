@@ -24,7 +24,7 @@ ref = "main"
 
 [payload]
 # 16MiB 窗口：官方 p1 BOOT 从 32MiB 起，留 16MiB 余量已足够且更保守
-# 产地：linyueweia/GF @c4e2a4f5 —— 旧仓即将删库，2026-12-12 已搬进本仓 uboot/。
+# 产地：linyueweia/GF @c4e2a4f5 —— 旧仓已于 2026-12-12 删库，2026-12-12 已搬进本仓 uboot/。
 # 装配只认仓内件（零网络），旧仓没了也照样能出固件。
 file = "uboot/dc-a588-first16m.bin"
 sha256 = "253ecc8018119860b6f79e8c0048ba87e61bfab27b1485e0059ed037f5c51b89"   # 喂进镜像的字节

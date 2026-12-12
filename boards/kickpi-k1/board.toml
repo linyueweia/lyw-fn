@@ -32,7 +32,7 @@ ref = "main"
 
 [payload]
 # 32MiB 全量前缀件：有效的 [17408:] 才是载荷，文件头部是 GPT 区（必须跳过）。
-# 产地：linyueweia/lyw-kf @7123a384 —— 旧仓即将删库，2026-12-12 已搬进本仓 uboot/。
+# 产地：linyueweia/lyw-kf @7123a384 —— 旧仓已于 2026-12-12 删库，2026-12-12 已搬进本仓 uboot/。
 # 装配只认仓内件（零网络），旧仓没了也照样能出固件。
 file = "uboot/k1-ki-first32m.bin"
 sha256 = "dec3a9c02f04e0a99dd86b7b0692ab645a86c8a91ddfc4a0df834f5e07f518cb"   # [17408:] 切片

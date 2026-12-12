@@ -155,7 +155,7 @@ def problems(bid, root=None):
         errs.append("[payload].url 必须是可直取的 raw/release 地址（github.com/<owner>/<repo>/raw/<sha>/…）")
     # ── 载荷自洽：整合仓必须能独立出固件，兄弟仓删了也得活 ──────────────
     # 2026-12-12：五块板的 url 还指着 ai-ff/GF/lyw-hk/lyw-kf/xck-nas 的 raw，
-    # 那些仓是「即将删库」的兄弟仓 —— 以 url 为真相源的装配等于把产线挂在别人的坟头上。
+    # 那些仓是「已删库」的兄弟仓 —— 以 url 为真相源的装配等于把产线挂在别人的坟头上。
     # 判据不是「注释里别出现旧仓名」（产地留痕有用），而是「运行时不许去旧仓取件」。
     if p.get("file") and p.get("url"):
         errs.append("[payload] file 与 url 同时给 —— 两个真相源必漂，仓内件在位就只留 file")
