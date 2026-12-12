@@ -13,11 +13,14 @@
 #      必须 source common/lib/need-root.sh 并调用 need_root "$@"；
 #   ② 或者显式声明 `# root-guard: caller`（该脚本只由已提权的父脚本调用）；
 #   ③ 同时带 --selftest 的脚本，提权必须发生在「自测提前退出」之后 ——
-#      否则本地/CI 跑自测会先要 sudo，自测从此没人跑得起。
+#      否则本地/CI 跑自测会先要 sudo，自测从此没人跑得起；
+#   ④ 在提权之前做过参数解析（有 shift）的脚本，必须把**原始**参数交给
+#      need_root（`need_root "${ORIG_ARGS[@]}"`）—— 它要 exec 自己重启，
+#      传 shift 之后的 "$@" 等于传空串，重启后脚本没有参数（run #12 的形态）。
 #
 # 用法：
 #   python3 tools/root-entry-lint.py            # 判本仓
-#   python3 tools/root-entry-lint.py --selftest # 判据自身（假树，5 例）
+#   python3 tools/root-entry-lint.py --selftest # 判据自身（假树，7 例）
 # ==========================================================================
 import io
 import os
@@ -89,6 +92,21 @@ def check_tree(root):
             if SELFTEST_EXIT.search(ln) and not ln.strip().startswith("#"):
                 sel_line = i
                 break
+        # ④ 传进 need_root 的必须是【原始】参数。
+        #    need_root 会 exec 自己；若调用方先把参数解析 shift 光了，
+        #    `need_root "$@"` 传的是空串 —— 重启后脚本没有参数，直接报「用法」。
+        #    run #12 五板同红就是这么来的（日志：基镜像就位 → 用法: assemble.sh …）。
+        # 注意用 search 不是 match：`do BOARD="$1"; shift; done` 这种行内 shift 很常见
+        shifts = [(n, t) for n, t in code if re.search(r"\bshift\b", t)]
+        if shifts and 'need_root "${ORIG_ARGS[@]}"' not in text:
+            errs.append(
+                "%s 有 shift 解析（第 %d 行起），但 need_root 拿的不是原始参数 —— "
+                "必须写成 need_root \"${ORIG_ARGS[@]}\"，并在开头存 ORIG_ARGS=(\"$@\")；"
+                "否则重启后脚本没有任何参数，表现为「参数明明写对了却报用法」"
+                % (name, shifts[0][0])
+            )
+            continue
+
         if sel_line is not None and call_line is not None and sel_line > call_line:
             errs.append(
                 "%s 的 --selftest 提前退出在第 %d 行，晚于提权（第 %d 行）—— "
@@ -159,6 +177,23 @@ def selftest():
        'if [[ "$*" == *--selftest* ]]; then echo t; exit 0; fi\n')
     e, _ = check_tree(t)
     (sp if e else sf)("--selftest 在提权之后 → 红")
+    shutil.rmtree(t, ignore_errors=True)
+
+    # ⑥ 负例：先 shift 解析，再把 "$@" 交给 need_root（重启后参数为空）
+    t = fresh()
+    mk(t, "shifted.sh", '#!/usr/bin/env bash\n' + MOUNTY +
+       'BOARD=""\nwhile [[ $# -gt 0 ]]; do BOARD="$1"; shift; done\n' + HOOK)
+    e, _ = check_tree(t)
+    (sp if e else sf)("有 shift 却传 $@ 给 need_root → 红（run #12 形态）")
+    shutil.rmtree(t, ignore_errors=True)
+
+    # ⑦ 正例：先 shift，但交给 need_root 的是 ORIG_ARGS
+    t = fresh()
+    mk(t, "saved.sh", '#!/usr/bin/env bash\nORIG_ARGS=("$@")\n' + MOUNTY +
+       'BOARD=""\nwhile [[ $# -gt 0 ]]; do BOARD="$1"; shift; done\n' +
+       'source "$ROOT/common/lib/need-root.sh"\nneed_root "${ORIG_ARGS[@]}"\n')
+    e, _ = check_tree(t)
+    (sp if not e else sf)("存了 ORIG_ARGS 再提权 → 绿")
     shutil.rmtree(t, ignore_errors=True)
 
     # ⑤ 正例：自测在提权之前

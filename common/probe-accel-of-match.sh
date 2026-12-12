@@ -13,6 +13,7 @@
 #==========================================================================
 set -euo pipefail
 
+ORIG_ARGS=("$@")     # need_root 重启自己时带原始参数（与 assemble.sh 同一约定）
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 IMG="${1:?用法: probe-accel-of-match.sh <base.img> [dtb]}"
@@ -22,7 +23,7 @@ DTB="${2:-}"
 # 不指望调用方记得加 sudo。
 # shellcheck source=common/lib/need-root.sh
 source "$ROOT/common/lib/need-root.sh"
-need_root "$@"
+need_root "${ORIG_ARGS[@]}"
 
 WORK="$(mktemp -d)"
 LOOP=""

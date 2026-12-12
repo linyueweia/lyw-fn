@@ -18,6 +18,11 @@
 #==========================================================================
 set -euo pipefail
 
+# 原始参数存一份：下面解析循环会把 $@ shift 光，而 need_root 要重启自己，
+# 必须带【原始】的那份。传 "$@"（已空）→ 重启后 BOARD 为空 → 直接报「用法」，
+# 在 CI 上表现为「明明写对了参数却一串用法提示」（run #12）。
+ORIG_ARGS=("$@")
+
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BOARD=""
 BASE_ARG=""; DTB_ARG=""; OUT_DIR=""; PACKAGE=1
@@ -43,7 +48,7 @@ python3 "$ROOT/common/board.py" verify "$BOARD" >/dev/null || {
 # 别让人在一堆 sudo 提示里猜是哪一步有问题。
 # shellcheck source=common/lib/need-root.sh
 source "$ROOT/common/lib/need-root.sh"
-need_root "$@"
+need_root "${ORIG_ARGS[@]}"
 
 bget() { python3 "$ROOT/common/board.py" get "$BOARD" "$1"; }
 # 数组 / 字典型键走专用子命令：用 tr 去拆 JSON 会被引号和空格咬到

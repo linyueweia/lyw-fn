@@ -22,6 +22,10 @@
 #==========================================================================
 set -uo pipefail
 
+# 原始参数存一份（与 assemble.sh 同一约定）：need_root 会重启自己，
+# 必须带原始参数；本脚本目前不 shift，但约定统一，免得以后加了解析就踩。
+ORIG_ARGS=("$@")
+
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 PASS=0; FAIL=0
@@ -164,7 +168,7 @@ if [[ " $* " == *" --selftest "* ]]; then selftest; exit $?; fi
 # 否则 CI 的 gate 作业跑到这一条会卡在权限上，而它本来该证明判据会红。
 # shellcheck source=common/lib/need-root.sh
 source "$ROOT/common/lib/need-root.sh"
-need_root "$@"
+need_root "${ORIG_ARGS[@]}"
 
 BOARD="${1:-}"; IMG="${2:-}"; MAN="${3:-}"
 [[ -n "$BOARD" && -n "$IMG" ]] || { echo "用法: image-gate.sh <board> <img> [--manifest path] | --selftest" >&2; exit 2; }
