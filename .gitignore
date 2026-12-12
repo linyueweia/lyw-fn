@@ -1,0 +1,16 @@
+# 构建产物（一律不进仓：产物以 CI artifact 交付）
+out/
+.kernel/
+*.img
+*.img.xz
+build-dtb.log
+image-manifest.json
+
+# 临时
+tmp/
+__pycache__/
+*.pyc
+
+# Windows 垃圾
+Thumbs.db
+desktop.ini

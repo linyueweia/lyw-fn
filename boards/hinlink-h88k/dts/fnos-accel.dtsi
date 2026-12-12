@@ -1,0 +1,546 @@
+/* 对齐「真·官方 T6 DTB」的多媒体/加速器节点。
+ *
+ * 依据（2026-10-27 实机取证，refs/t6-official.dtb = t6.img p1 原件，sha256 09425cc7…）：
+ *   飞牛内核 6.18.18.c1145-trim 的多媒体驱动是 Rockchip BSP 树外模块：
+ *     updates/trim/rk_gpu/rkgpu_bifrost_csf.ko   of_match = rockchip,rk3588-mali-csf / arm,mali-valhall
+ *     updates/trim/rk_vcodec/rknpu.ko            of_match = rockchip,rk3588-rknpu
+ *     updates/trim/rk_vcodec/rk_vcodec.ko        of_match = rockchip,mpp-service（顶层 mpp-srv 节点）
+ *     updates/trim/rk_vcodec/rga3.ko             of_match = rockchip,rga3_core0 / rga3_core1 / rga2_core0
+ *   而主线 rk3588-base.dtsi 写的是 arm,mali-valhall-csf / rockchip,rk3588-rknn-core /
+ *   rockchip,rk3588-rga3，且完全没有 mpp-srv 节点 —— 于是三个驱动都注册成功却 0 设备绑定，
+ *   表现为：无 /dev/dri、无 /dev/rknpu、无 /dev/mpp_service。
+ *   本文件把这些节点按真 T6 DTB 的命名/属性/中断顺序覆盖回来（硬件地址、时钟、电源域
+ *   与主线 dtsi 一致，只改驱动认得的命名与必需属性）。
+ */
+
+/* ---------------- 显示通路（保持开启） ---------------- */
+&{/vop@fdd90000} { status = "okay"; };
+&{/iommu@fdd97e00} { status = "okay"; };
+&{/hdmi@fde80000} { status = "okay"; };
+&{/hdmi@fdea0000} { status = "okay"; };
+&{/hdmi0-sound} { status = "okay"; };
+&{/hdmi1-sound} { status = "okay"; };
+&{/i2s@fddf0000} { status = "okay"; };
+&{/i2s@fddf4000} { status = "okay"; };
+&{/i2c@fec80000} { status = "okay"; };
+&{/phy@fed60000} { status = "okay"; };
+&{/phy@fed70000} { status = "okay"; };
+&{/phy@fed80000} { status = "okay"; };
+
+/* ---------------- GPU：BSP kbase (Bifrost CSF) ----------------
+ * 真 T6：compatible = rockchip,rk3588-mali-csf + arm,mali-valhall
+ *        clock-names = clk_mali / clk_gpu_coregroup / clk_gpu_stacks / clk_gpu  （4 个）
+ *        interrupt-names = GPU / MMU / JOB （对应 SPI 94 / 93 / 92）
+ *        mali-supply / mem-supply = vdd_gpu_s0
+ */
+&gpu {
+	compatible = "rockchip,rk3588-mali-csf", "arm,mali-valhall";
+	clocks = <&scmi_clk SCMI_CLK_GPU>, <&cru CLK_GPU_COREGROUP>,
+		 <&cru CLK_GPU_STACKS>, <&cru CLK_GPU>;
+	clock-names = "clk_mali", "clk_gpu_coregroup", "clk_gpu_stacks", "clk_gpu";
+	interrupts = <GIC_SPI 94 IRQ_TYPE_LEVEL_HIGH 0>,
+		     <GIC_SPI 93 IRQ_TYPE_LEVEL_HIGH 0>,
+		     <GIC_SPI 92 IRQ_TYPE_LEVEL_HIGH 0>;
+	interrupt-names = "GPU", "MMU", "JOB";
+	mali-supply = <&vdd_gpu_s0>;
+	mem-supply = <&vdd_gpu_s0>;
+	upthreshold = <60>;
+	downdifferential = <30>;
+	power-off-delay-ms = <200>;
+	operating-points-v2 = <&gpu_opp_h88k>;
+	status = "okay";
+};
+
+/* GPU 的 opp 表：照官方 T6 的 /gpu-opp-table（8 档，microvolt 6 值＝mali-supply + mem-supply
+ * 各 min/target/max）。缺这张表 GPU 报 _of_add_opp_table_v2: Failed to add OPP, -22。
+ */
+/ {
+	gpu_opp_h88k: gpu-opp-table-h88k {
+		compatible = "operating-points-v2";
+		opp-300000000  { opp-hz = /bits/ 64 <300000000>;  opp-microvolt = <675000 675000 850000 675000 675000 850000>; };
+		opp-400000000  { opp-hz = /bits/ 64 <400000000>;  opp-microvolt = <675000 675000 850000 675000 675000 850000>; };
+		opp-500000000  { opp-hz = /bits/ 64 <500000000>;  opp-microvolt = <675000 675000 850000 675000 675000 850000>; };
+		opp-600000000  { opp-hz = /bits/ 64 <600000000>;  opp-microvolt = <675000 675000 850000 675000 675000 850000>; };
+		opp-700000000  { opp-hz = /bits/ 64 <700000000>;  opp-microvolt = <700000 700000 850000 700000 700000 850000>; };
+		opp-800000000  { opp-hz = /bits/ 64 <800000000>;  opp-microvolt = <750000 750000 850000 750000 750000 850000>; };
+		opp-900000000  { opp-hz = /bits/ 64 <900000000>;  opp-microvolt = <800000 800000 850000 800000 800000 850000>; };
+		opp-1000000000 { opp-hz = /bits/ 64 <1000000000>; opp-microvolt = <850000 850000 850000 850000 850000 850000>; };
+	};
+};
+
+
+/ {
+	npu_opp_table: npu-opp-table {
+		compatible = "operating-points-v2";
+		/* 数值照官方 T6 DTB 的 npu-opp-table（supported-hw=0xe9 那一组基础档；
+		 * pvtm/nvmem 校准属性省略——本板 efuse 里没有 npu-opp-info 子节点） */
+		opp-300000000  { opp-hz = /bits/ 64 <300000000>;  opp-microvolt = <700000 700000 850000 700000 700000 850000>; };
+		opp-400000000  { opp-hz = /bits/ 64 <400000000>;  opp-microvolt = <700000 700000 850000 700000 700000 850000>; };
+		opp-500000000  { opp-hz = /bits/ 64 <500000000>;  opp-microvolt = <700000 700000 850000 700000 700000 850000>; };
+		opp-600000000  { opp-hz = /bits/ 64 <600000000>;  opp-microvolt = <700000 700000 850000 700000 700000 850000>; };
+		opp-700000000  { opp-hz = /bits/ 64 <700000000>;  opp-microvolt = <700000 700000 850000 700000 700000 850000>; };
+		opp-800000000  { opp-hz = /bits/ 64 <800000000>;  opp-microvolt = <750000 750000 850000 750000 750000 850000>; };
+		opp-900000000  { opp-hz = /bits/ 64 <900000000>;  opp-microvolt = <800000 800000 850000 800000 800000 850000>; };
+		opp-1000000000 { opp-hz = /bits/ 64 <1000000000>; opp-microvolt = <850000 850000 850000 850000 850000 850000>; };
+	};
+};
+
+/* ---------------- NPU：BSP rknpu（三核一个设备） ----------------
+ * 真 T6：compatible = rockchip,rk3588-rknpu；reg 三段各 64KiB（pc/cna/core）；
+ *        3 个中断、8 个时钟、6 个复位、3 个电源域。
+ */
+&{/npu@fdab0000} {
+	compatible = "rockchip,rk3588-rknpu";
+	reg = <0x0 0xfdab0000 0x0 0x10000>,
+	      <0x0 0xfdac0000 0x0 0x10000>,
+	      <0x0 0xfdad0000 0x0 0x10000>;
+	reg-names = "pc", "cna", "core";
+	interrupts = <GIC_SPI 110 IRQ_TYPE_LEVEL_HIGH 0>,
+		     <GIC_SPI 111 IRQ_TYPE_LEVEL_HIGH 0>,
+		     <GIC_SPI 112 IRQ_TYPE_LEVEL_HIGH 0>;
+	interrupt-names = "npu0_irq", "npu1_irq", "npu2_irq";
+	clocks = <&scmi_clk SCMI_CLK_NPU>,
+		 <&cru ACLK_NPU0>, <&cru ACLK_NPU1>, <&cru ACLK_NPU2>,
+		 <&cru HCLK_NPU0>, <&cru HCLK_NPU1>, <&cru HCLK_NPU2>,
+		 <&cru PCLK_NPU_ROOT>;
+	clock-names = "clk_npu", "aclk0", "aclk1", "aclk2",
+		      "hclk0", "hclk1", "hclk2", "pclk";
+	resets = <&cru SRST_A_RKNN0>, <&cru SRST_A_RKNN1>, <&cru SRST_A_RKNN2>,
+		 <&cru SRST_H_RKNN0>, <&cru SRST_H_RKNN1>, <&cru SRST_H_RKNN2>;
+	reset-names = "srst_a0", "srst_a1", "srst_a2", "srst_h0", "srst_h1", "srst_h2";
+	power-domains = <&power RK3588_PD_NPUTOP>, <&power RK3588_PD_NPU1>,
+			<&power RK3588_PD_NPU2>;
+	power-domain-names = "npu0", "npu1", "npu2";
+	iommus = <&rknn_mmu_0>;
+	/* 官方 T6 的 npu@fdab0000 只有两个 supply：rknpu-supply + mem-supply（都指 vdd_npu_s0）。
+	 * 内核基线 dtsi 还带 npu-supply / sram-supply，同一个 regulator 被当成第 3、4 个 OPP
+	 * supply 重复注册 —— 开机就是
+	 *   debugfs: 'fdab0000.npu-rknpu' already exists in 'vdd_npu_s0'
+	 * 按官方删掉，与 refs/t6-official.dtb 逐属性一致。 */
+	/delete-property/ npu-supply;
+	/delete-property/ sram-supply;
+	rknpu-supply = <&vdd_npu_s0>;
+	mem-supply = <&vdd_npu_s0>;
+	operating-points-v2 = <&npu_opp_table>;
+	status = "okay";
+};
+
+/* 三核 MMU 合并进一个 IOMMU 节点 —— 官方 T6 的真实做法（本仓此前抄错，见下）。
+ *
+ * 官方 rk3588-nanopc-t6.dtb 的 iommu@fdab9000：
+ *   reg        = fdab9000 / fdaba000（core0 两颗）+ fdaca000（core1）+ fdada000（core2）
+ *   interrupts = npu0_mmu / npu1_mmu / npu2_mmu 三条
+ *   clocks     = aclk0/aclk1/aclk2 + iface0/iface1/iface2 六路
+ *   compatible 含 "rockchip,iommu-v2"
+ * mainline rockchip-iommu 对单节点多 reg 会按 bank 数编程同一份页表（num_mmu = #reg），
+ * 于是三核共用 core0 的 DMA domain —— **这才是 core1/core2 自己的 iommu 节点在官方
+ * T6 里是 disabled 的原因：它们的 MMU 已被合并进来，不是"官方只启用一核"。**
+ *
+ * 2026-10-28 实机验证（H88K，本节点按官方 T6 补齐后）：
+ *   core0 only 10/10 7.32 inf/s | core1 only 10/10 6.61 inf/s（load Core1 45%）
+ *   core2 only 10/10 5.69 inf/s（load Core2 74%）| 三核 9.41 inf/s（+63%）
+ *   全程 job timeout 0、soft reset 0、无 synchronous external abort。
+ * 补齐前（reg 只有 2 bank）：驱动按 efuse 认定三核可用（mask 0x7），core1/core2 的
+ * MMU 无人管理 → 完成中断永不触发 → 142s job timeout + soft reset 死循环。
+ */
+&rknn_mmu_0 {
+	compatible = "rockchip,rk3588-iommu", "rockchip,rk3568-iommu", "rockchip,iommu-v2";
+	reg = <0x0 0xfdab9000 0x0 0x100>,
+	      <0x0 0xfdaba000 0x0 0x100>,
+	      <0x0 0xfdaca000 0x0 0x100>,
+	      <0x0 0xfdada000 0x0 0x100>;
+	interrupts = <GIC_SPI 110 IRQ_TYPE_LEVEL_HIGH 0>,
+		     <GIC_SPI 111 IRQ_TYPE_LEVEL_HIGH 0>,
+		     <GIC_SPI 112 IRQ_TYPE_LEVEL_HIGH 0>;
+	interrupt-names = "npu0_mmu", "npu1_mmu", "npu2_mmu";
+	clocks = <&cru ACLK_NPU0>, <&cru ACLK_NPU1>, <&cru ACLK_NPU2>,
+		 <&cru HCLK_NPU0>, <&cru HCLK_NPU1>, <&cru HCLK_NPU2>;
+	clock-names = "aclk0", "aclk1", "aclk2", "iface0", "iface1", "iface2";
+	power-domains = <&power RK3588_PD_NPUTOP>;
+	status = "okay";
+};
+/* 独立的两颗核节点不再单独启用（BSP 驱动把三核当一个设备） */
+&{/npu@fdac0000} { status = "disabled"; };
+&{/npu@fdad0000} { status = "disabled"; };
+/* core1/core2 的两颗**独立** IOMMU 节点保持 disabled —— 它们的 MMU bank 已合并进
+ * rknn_mmu_0 的 reg（见上）。若再单独启用，rk_iommu 会抢先绑定它们，而其中断
+ * （GIC SPI 111/112）与 rknpu 的 npu1_irq/npu2_irq 是同一条共享中断线，
+ * 会重现 2026-10-27 的 job timeout 死循环（实测复位 311 次、core0 中断 10199 而
+ * core1/2 恒 0）。**注意区分**：要关的是这两个"独立 iommu 节点"，
+ * 不是让 core1/core2 没有 MMU。 */
+&{/iommu@fdaca000} { status = "disabled"; };
+&{/iommu@fdada000} { status = "disabled"; };
+
+/* ---------------- VPU / MPP 服务 ----------------
+ * rk_vcodec.ko 只认顶层 mpp-srv（rockchip,mpp-service），
+ * 主线 dtsi 完全没有这个节点 → /dev/mpp_service 永远不出现。
+ */
+/ {
+	mpp_srv: mpp-srv {
+		compatible = "rockchip,mpp-service";
+		rockchip,taskqueue-count = <12>;
+		rockchip,resetgroup-count = <1>;
+		status = "okay";
+	};
+};
+
+/* 各编解码核的 IOMMU 全开（真 T6 里都是 okay） */
+&vpu121_mmu { status = "okay"; };
+&vepu121_0_mmu { status = "okay"; };
+&vepu121_1_mmu { status = "okay"; };
+&vepu121_2_mmu { status = "okay"; };
+&vepu121_3_mmu { status = "okay"; };
+/* AV1 的 IOMMU：飞牛内核内建 rockchip-iommu-av1d.c，of_match 只认 rockchip,iommu-av1d
+ * （真 T6 也是这个串）；主线基线给的是 rk3588-av1-iommu/verisilicon,iommu-1.2，
+ * 两个都不匹配 → rk_iommu 不绑 → mpp_av1dec 报 failed to attach iommu。
+ * 追加 iommu-av1d 串（保留原串，不删）使其能被 rk_iommu 认领。 */
+&av1d_mmu {
+	status = "okay";
+	compatible = "rockchip,rk3588-av1-iommu", "verisilicon,iommu-1.2", "rockchip,iommu-av1d";
+};
+
+/* AV1 解码核按真 T6 重写（rk_vcodec.ko 的 of_match 只认 rockchip,av1-decoder；
+ * 主线基线用 rk3588-av1-vpu + aclk/hclk 命名且缺 rockchip,srv/taskqueue-node
+ * → 驱动 0 绑定。T6 用 av1-decoder + MPP 时钟名 + srv/taskqueue-node 进 mpp-srv。
+ * taskqueue-node=11 = mpp-srv(taskqueue-count=12) 的最后一个空位，不与现有核撞号。） */
+&av1d {
+	compatible = "rockchip,av1-decoder";
+	/* 3 段 reg 按真 T6：vcd + cache + afbc（主线基线只有 vcd 一段，
+	 * 驱动会读 cache/afbc 寄存器 → 缺段会 probe 异常） */
+	reg = <0x0 0xfdc70000 0x0 0x800 0x0 0xfdc80000 0x0 0x400 0x0 0xfdc90000 0x0 0x400>;
+	reg-names = "vcd", "cache", "afbc";
+	interrupts = <GIC_SPI 108 IRQ_TYPE_LEVEL_HIGH 0>,
+		     <GIC_SPI 107 IRQ_TYPE_LEVEL_HIGH 0>,
+		     <GIC_SPI 106 IRQ_TYPE_LEVEL_HIGH 0>;
+	interrupt-names = "irq_av1d", "irq_cache", "irq_afbc";
+	clocks = <&cru ACLK_AV1>, <&cru PCLK_AV1>;
+	clock-names = "aclk_vcodec", "hclk_vcodec";
+	assigned-clocks = <&cru ACLK_AV1>, <&cru PCLK_AV1>;
+	assigned-clock-rates = <200000000>, <200000000>;
+	rockchip,normal-rates = <200000000 200000000>;
+	resets = <&cru SRST_A_AV1>, <&cru SRST_P_AV1>;
+	reset-names = "video_a", "video_h";
+	rockchip,srv = <&mpp_srv>;
+	rockchip,taskqueue-node = <11>;
+	status = "okay";
+};
+
+/* ---------------- RGA：BSP rga3 ----------------
+ * 真 T6：fdb60000 = rga3_core0、fdb70000 = rga3_core1、fdb80000 = rga2_core0，
+ *        时钟名 aclk_rga3_0 / hclk_rga3_0 / clk_rga3_0 等（主线写 aclk/hclk/sclk）。
+ */
+&rga3_core0 {
+	compatible = "rockchip,rga3_core0";
+	clock-names = "aclk_rga3_0", "hclk_rga3_0", "clk_rga3_0";
+	interrupt-names = "rga3_core0_irq";
+	status = "okay";
+};
+
+&rga3_core1 {
+	compatible = "rockchip,rga3_core1";
+	clock-names = "aclk_rga3_1", "hclk_rga3_1", "clk_rga3_1";
+	interrupt-names = "rga3_core1_irq";
+	status = "okay";
+};
+
+&rga {
+	compatible = "rockchip,rga2_core0";
+	clock-names = "aclk_rga2", "hclk_rga2", "clk_rga2";
+	interrupt-names = "rga2_irq";
+	status = "okay";
+};
+
+&rga3_0_mmu { status = "okay"; };
+&rga3_1_mmu { status = "okay"; };
+
+/* ---------------- VPU 解码核：MPP 新 BSP 命名（rkv-decoder-v2） ----------------
+ * 飞牛 rk_vcodec.ko 的 of_match 只有抽象名（rockchip,rkv-decoder-v2 / rkv-encoder-v2 …），
+ * 不认主线/T6 老 DTB 的 rockchip,rk3588-vdec。此处把 rkvdec0(fdc38000) 按 vendor 6.1
+ * 的 rkvdec-core 定义重写（地址/中断/时钟/复位与主线同一块硬件，只是命名与属性名不同）。
+ */
+&vdec0 {
+	compatible = "rockchip,rkv-decoder-v2";
+	reg = <0x0 0xfdc38100 0x0 0x400>, <0x0 0xfdc38000 0x0 0x100>;
+	reg-names = "regs", "link";
+	interrupt-names = "irq_rkvdec0";
+	clocks = <&cru ACLK_RKVDEC0>, <&cru HCLK_RKVDEC0>, <&cru CLK_RKVDEC0_CORE>,
+		 <&cru CLK_RKVDEC0_CA>, <&cru CLK_RKVDEC0_HEVC_CA>;
+	clock-names = "aclk_vcodec", "hclk_vcodec", "clk_core", "clk_cabac", "clk_hevc_cabac";
+	rockchip,normal-rates = <800000000>, <0>, <600000000>, <600000000>, <1000000000>;
+	resets = <&cru SRST_A_RKVDEC0>, <&cru SRST_H_RKVDEC0>, <&cru SRST_RKVDEC0_CORE>,
+		 <&cru SRST_RKVDEC0_CA>, <&cru SRST_RKVDEC0_HEVC_CA>;
+	reset-names = "video_a", "video_h", "video_core", "video_cabac", "video_hevc_cabac";
+	rockchip,skip-pmu-idle-request;
+	iommus = <&vdec0_mmu>;
+	rockchip,srv = <&mpp_srv>;
+	rockchip,ccu = <&rkvdec_ccu>;
+	rockchip,core-mask = <0x00010001>;
+	rockchip,task-capacity = <16>;
+	rockchip,taskqueue-node = <9>;
+	rockchip,sram = <&vdec0_sram>;
+	rockchip,rcb-iova = <0xFFF00000 0x100000>;
+	rockchip,rcb-info = <136 24576>, <137 49152>, <141 90112>, <140 49152>,
+			    <139 180224>, <133 49152>, <134 8192>, <135 4352>,
+			    <138 13056>, <142 291584>;
+	rockchip,rcb-min-width = <512>;
+	power-domains = <&power RK3588_PD_RKVDEC0>;
+	status = "okay";
+};
+
+&vdec0_mmu {
+	status = "okay";
+	/* 逐条照官方 T6 DTB 的 /iommu@fdc38700。本内核 rk_iommu 是内建驱动，
+	 * 只认 rockchip,disable-mmu-reset（rockchip-iommu.c 里
+	 *   reset_disabled = device_property_read_bool(dev,"rockchip,disable-mmu-reset")
+	 * 其余三条是 vendor 补丁的属性，本内核不解析，但为了与官方逐项一致照样写上。
+	 * 缺 disable-mmu-reset 时：解码任务超时 → rk_iommu_enable 里
+	 *   "Enable stall request timed out, status 0x1/0x1d"
+	 *   → "rkvdec2_soft_reset: soft mmu reset fail, ret -110"
+	 *   → "soft reset timeout, use cru reset" → 丢帧（画面花屏）。
+	 */
+	rockchip,disable-mmu-reset;
+	rockchip,enable-cmd-retry;
+	rockchip,shootdown-entire;
+	rockchip,master-handle-irq;
+};
+
+/* ================= rkvdec2 双核 + CCU：逐节点照官方 T6 DTB =================
+ * 官方 T6 的解码链是「两核 + 时钟控制单元」：
+ *   /rkvdec-ccu@fdc30000     rockchip,rkv-decoder-v2-ccu   ccu-mode=1
+ *   /rkvdec-core@fdc38000    rkv-decoder-v2  core-mask=0x10001  iommu@fdc38700
+ *   /rkvdec-core@fdc48000    rkv-decoder-v2  core-mask=0x20002  iommu@fdc48700
+ * 本仓此前只有核心 0，却照着官方写着 core-mask=0x00010001（= link mode 双核），
+ * 开机日志停在 "link mode probe finish" —— 进了链接模式而伙伴核与 CCU 都不在。
+ * 实测后果（2026-10-28，IMG_1145.MOV 55s iPhone HEVC）：
+ *   硬解只出 1249/1408 帧，18 个失败周期（task timeout → mmu reset fail → cru reset → 丢帧），
+ *   相册/APP 播这些片子就是花屏 + 卡顿；干净码流（自家 rkmpp 编码）0 错误。
+ * 因此按官方补齐核心 1 + CCU，并关掉官方没有的 legacy rk3588-vdec（fdc40000）。
+ */
+/ {
+	rkvdec_ccu: rkvdec-ccu@fdc30000 {
+		compatible = "rockchip,rkv-decoder-v2-ccu";
+		reg = <0x0 0xfdc30000 0x0 0x100>;
+		reg-names = "ccu";
+		clocks = <&cru ACLK_RKVDEC_CCU>;
+		clock-names = "aclk_ccu";
+		assigned-clocks = <&cru ACLK_RKVDEC_CCU>;
+		assigned-clock-rates = <600000000>;
+		resets = <&cru SRST_A_RKVDEC_CCU>;
+		reset-names = "video_ccu";
+		rockchip,skip-pmu-idle-request;
+		rockchip,ccu-mode = <1>;
+		power-domains = <&power RK3588_PD_RKVDEC0>;
+		status = "okay";
+	};
+
+	rkvdec_core1: rkvdec-core@fdc48000 {
+		compatible = "rockchip,rkv-decoder-v2";
+		reg = <0x0 0xfdc48100 0x0 0x400>, <0x0 0xfdc48000 0x0 0x100>;
+		reg-names = "regs", "link";
+		interrupts = <GIC_SPI 97 IRQ_TYPE_LEVEL_HIGH 0>;
+		interrupt-names = "irq_rkvdec1";
+		clocks = <&cru ACLK_RKVDEC1>, <&cru HCLK_RKVDEC1>, <&cru CLK_RKVDEC1_CORE>,
+			 <&cru CLK_RKVDEC1_CA>, <&cru CLK_RKVDEC1_HEVC_CA>;
+		clock-names = "aclk_vcodec", "hclk_vcodec", "clk_core", "clk_cabac", "clk_hevc_cabac";
+		rockchip,normal-rates = <800000000>, <0>, <600000000>, <600000000>, <1000000000>;
+		assigned-clocks = <&cru ACLK_RKVDEC1>, <&cru CLK_RKVDEC1_CORE>,
+				  <&cru CLK_RKVDEC1_CA>, <&cru CLK_RKVDEC1_HEVC_CA>;
+		assigned-clock-rates = <800000000>, <600000000>, <600000000>, <1000000000>;
+		resets = <&cru SRST_A_RKVDEC1>, <&cru SRST_H_RKVDEC1>, <&cru SRST_RKVDEC1_CORE>,
+			 <&cru SRST_RKVDEC1_CA>, <&cru SRST_RKVDEC1_HEVC_CA>;
+		reset-names = "video_a", "video_h", "video_core", "video_cabac", "video_hevc_cabac";
+		rockchip,skip-pmu-idle-request;
+		iommus = <&rkvdec_mmu1>;
+		rockchip,srv = <&mpp_srv>;
+		rockchip,ccu = <&rkvdec_ccu>;
+		rockchip,core-mask = <0x00020002>;
+		rockchip,task-capacity = <16>;
+		rockchip,taskqueue-node = <9>;
+		rockchip,sram = <&vdec1_sram>;
+		rockchip,rcb-iova = <0xFFE00000 0x100000>;
+		rockchip,rcb-info = <136 24576>, <137 49152>, <141 90112>, <140 49152>,
+				    <139 180224>, <133 49152>, <134 8192>, <135 4352>,
+				    <138 13056>, <142 291584>;
+		rockchip,rcb-min-width = <512>;
+		power-domains = <&power RK3588_PD_RKVDEC1>;
+		status = "okay";
+	};
+
+	rkvdec_mmu1: iommu@fdc48700 {
+		/* 官方 T6 这里还带第三串 rockchip,iommu-v2；本内核内建 rk_iommu 的 of_match
+		 * 只有 rockchip,rk3588-iommu / rockchip,rk3568-iommu（strings vmlinuz 实测
+		 * iommu-v2 = 0 次），且门禁规定 iommu-v2 只允许出现在官方 NPU 的
+		 * iommu@fdab9000，故此处与树内其它 iommu 节点保持同两串。 */
+		compatible = "rockchip,rk3588-iommu", "rockchip,rk3568-iommu";
+		reg = <0x0 0xfdc48700 0x0 0x40>, <0x0 0xfdc48740 0x0 0x40>;
+		interrupts = <GIC_SPI 98 IRQ_TYPE_LEVEL_HIGH 0>;
+		interrupt-names = "irq_rkvdec1_mmu";
+		clocks = <&cru ACLK_RKVDEC1>, <&cru HCLK_RKVDEC1>;
+		clock-names = "aclk", "iface";
+		rockchip,disable-mmu-reset;
+		rockchip,enable-cmd-retry;
+		rockchip,shootdown-entire;
+		rockchip,master-handle-irq;
+		#iommu-cells = <0>;
+		power-domains = <&power RK3588_PD_RKVDEC1>;
+		status = "okay";
+	};
+};
+
+/* 官方 T6 没有 legacy rk3588-vdec（fdc40000 / iommu fdc40700）这两个节点，
+ * 本仓此前把它们 enable 着，实测 mpp_rkvdec 绑定数 0 —— 死节点，按官方关掉。 */
+&vdec1 { status = "disabled"; };
+&vdec1_mmu { status = "disabled"; };
+
+
+/* ================= VPU 编码链：逐节点照官方 T6 DTB（refs/t6-official.dtb）=================
+ * 官方 T6 里编码是 RKVENC 承担的，VEPU 本身 status=disabled：
+ *   /vepu@fdb50000      disabled   （vpu-encoder-v2）
+ *   /vdpu@fdb50400      okay       （vpu-decoder-v2，与 vepu 共享 0xfdb50 块）
+ *   /rkvenc-ccu         okay
+ *   /rkvenc-core@fdbd0000 /rkvenc-core@fdbe0000  okay + venc-supply/mem-supply = PMIC dcdc-reg4
+ *   /iommu@fdbdf000 /iommu@fdbef000  okay
+ *   /venc-opp-table     800MHz 750–850mV
+ * 与官方的唯一差异是 phandle：官方 dcdc-reg4 在本板标签是 vdd_vdenc_s0；
+ * 节点名/compatible/reg/中断/时钟/复位/速率全部照官方与 vendor 6.1 原文。
+ */
+/ {
+	vepu: vepu@fdb50000 {
+		compatible = "rockchip,vpu-encoder-v2";
+		reg = <0x0 0xfdb50000 0x0 0x400>;
+		interrupts = <GIC_SPI 120 IRQ_TYPE_LEVEL_HIGH 0>;
+		interrupt-names = "irq_vepu";
+		clocks = <&cru ACLK_VPU>, <&cru HCLK_VPU>;
+		clock-names = "aclk_vcodec", "hclk_vcodec";
+		rockchip,normal-rates = <594000000>, <0>;
+		assigned-clocks = <&cru ACLK_VPU>;
+		assigned-clock-rates = <594000000>;
+		resets = <&cru SRST_A_VPU>, <&cru SRST_H_VPU>;
+		reset-names = "shared_video_a", "shared_video_h";
+		rockchip,skip-pmu-idle-request;
+		rockchip,disable-auto-freq;
+		iommus = <&vpu121_mmu>;
+		rockchip,srv = <&mpp_srv>;
+		rockchip,taskqueue-node = <0>;
+		rockchip,resetgroup-node = <0>;
+		power-domains = <&power RK3588_PD_VDPU>;
+		status = "disabled";
+	};
+
+	vdpu: vdpu@fdb50400 {
+		compatible = "rockchip,vpu-decoder-v2";
+		reg = <0x0 0xfdb50400 0x0 0x400>;
+		interrupts = <GIC_SPI 119 IRQ_TYPE_LEVEL_HIGH 0>;
+		interrupt-names = "irq_vdpu";
+		clocks = <&cru ACLK_VPU>, <&cru HCLK_VPU>;
+		clock-names = "aclk_vcodec", "hclk_vcodec";
+		rockchip,normal-rates = <594000000>, <0>;
+		assigned-clocks = <&cru ACLK_VPU>;
+		assigned-clock-rates = <594000000>;
+		resets = <&cru SRST_A_VPU>, <&cru SRST_H_VPU>;
+		reset-names = "shared_video_a", "shared_video_h";
+		rockchip,skip-pmu-idle-request;
+		rockchip,disable-auto-freq;
+		iommus = <&vpu121_mmu>;
+		rockchip,srv = <&mpp_srv>;
+		rockchip,taskqueue-node = <0>;
+		rockchip,resetgroup-node = <0>;
+		power-domains = <&power RK3588_PD_VDPU>;
+		status = "okay";
+	};
+
+	rkvenc_ccu: rkvenc-ccu {
+		compatible = "rockchip,rkv-encoder-v2-ccu";
+		status = "okay";
+	};
+
+	rkvenc0: rkvenc-core@fdbd0000 {
+		compatible = "rockchip,rkv-encoder-v2-core";
+		reg = <0x0 0xfdbd0000 0x0 0x6000>;
+		interrupts = <GIC_SPI 101 IRQ_TYPE_LEVEL_HIGH 0>;
+		interrupt-names = "irq_rkvenc0";
+		clocks = <&cru ACLK_RKVENC0>, <&cru HCLK_RKVENC0>, <&cru CLK_RKVENC0_CORE>;
+		clock-names = "aclk_vcodec", "hclk_vcodec", "clk_core";
+		rockchip,normal-rates = <500000000>, <0>, <800000000>;
+		assigned-clocks = <&cru ACLK_RKVENC0>, <&cru CLK_RKVENC0_CORE>;
+		assigned-clock-rates = <500000000>, <800000000>;
+		resets = <&cru SRST_A_RKVENC0>, <&cru SRST_H_RKVENC0>, <&cru SRST_RKVENC0_CORE>;
+		reset-names = "video_a", "video_h", "video_core";
+		rockchip,skip-pmu-idle-request;
+		iommus = <&rkvenc0_mmu>;
+		rockchip,srv = <&mpp_srv>;
+		rockchip,ccu = <&rkvenc_ccu>;
+		rockchip,taskqueue-node = <7>;
+		rockchip,task-capacity = <8>;
+		power-domains = <&power RK3588_PD_VENC0>;
+		operating-points-v2 = <&venc_opp_table>;
+		venc-supply = <&vdd_vdenc_s0>;
+		mem-supply = <&vdd_vdenc_s0>;
+		status = "okay";
+	};
+
+	rkvenc1: rkvenc-core@fdbe0000 {
+		compatible = "rockchip,rkv-encoder-v2-core";
+		reg = <0x0 0xfdbe0000 0x0 0x6000>;
+		interrupts = <GIC_SPI 104 IRQ_TYPE_LEVEL_HIGH 0>;
+		interrupt-names = "irq_rkvenc1";
+		clocks = <&cru ACLK_RKVENC1>, <&cru HCLK_RKVENC1>, <&cru CLK_RKVENC1_CORE>;
+		clock-names = "aclk_vcodec", "hclk_vcodec", "clk_core";
+		rockchip,normal-rates = <500000000>, <0>, <800000000>;
+		assigned-clocks = <&cru ACLK_RKVENC1>, <&cru CLK_RKVENC1_CORE>;
+		assigned-clock-rates = <500000000>, <800000000>;
+		resets = <&cru SRST_A_RKVENC1>, <&cru SRST_H_RKVENC1>, <&cru SRST_RKVENC1_CORE>;
+		reset-names = "video_a", "video_h", "video_core";
+		rockchip,skip-pmu-idle-request;
+		iommus = <&rkvenc1_mmu>;
+		rockchip,srv = <&mpp_srv>;
+		rockchip,ccu = <&rkvenc_ccu>;
+		rockchip,taskqueue-node = <7>;
+		rockchip,task-capacity = <8>;
+		power-domains = <&power RK3588_PD_VENC1>;
+		operating-points-v2 = <&venc_opp_table>;
+		venc-supply = <&vdd_vdenc_s0>;
+		mem-supply = <&vdd_vdenc_s0>;
+		status = "okay";
+	};
+
+	rkvenc0_mmu: iommu@fdbdf000 {
+		compatible = "rockchip,rk3588-iommu", "rockchip,rk3568-iommu";
+		reg = <0x0 0xfdbdf000 0x0 0x40>, <0x0 0xfdbdf040 0x0 0x40>;
+		interrupts = <GIC_SPI 99 IRQ_TYPE_LEVEL_HIGH 0>,
+			     <GIC_SPI 100 IRQ_TYPE_LEVEL_HIGH 0>;
+		interrupt-names = "irq_rkvenc0_mmu0", "irq_rkvenc0_mmu1";
+		clocks = <&cru ACLK_RKVENC0>, <&cru HCLK_RKVENC0>;
+		clock-names = "aclk", "iface";
+		rockchip,disable-mmu-reset;
+		rockchip,enable-cmd-retry;
+		rockchip,shootdown-entire;
+		#iommu-cells = <0>;
+		power-domains = <&power RK3588_PD_VENC0>;
+		status = "okay";
+	};
+
+	rkvenc1_mmu: iommu@fdbef000 {
+		compatible = "rockchip,rk3588-iommu", "rockchip,rk3568-iommu";
+		reg = <0x0 0xfdbef000 0x0 0x40>, <0x0 0xfdbef040 0x0 0x40>;
+		interrupts = <GIC_SPI 102 IRQ_TYPE_LEVEL_HIGH 0>,
+			     <GIC_SPI 103 IRQ_TYPE_LEVEL_HIGH 0>;
+		interrupt-names = "irq_rkvenc1_mmu0", "irq_rkvenc1_mmu1";
+		clocks = <&cru ACLK_RKVENC1>, <&cru HCLK_RKVENC1>;
+		clock-names = "aclk", "iface";
+		rockchip,disable-mmu-reset;
+		rockchip,enable-cmd-retry;
+		rockchip,shootdown-entire;
+		#iommu-cells = <0>;
+		power-domains = <&power RK3588_PD_VENC1>;
+		status = "okay";
+	};
+
+	venc_opp_table: venc-opp-table {
+		compatible = "operating-points-v2";
+		opp-800000000 {
+			opp-hz = /bits/ 64 <800000000>;
+			opp-microvolt = <750000 750000 850000 750000 750000 850000>;
+		};
+	};
+};

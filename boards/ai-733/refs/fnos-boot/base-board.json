@@ -1,0 +1,7 @@
+{
+  "model": {
+    "id": "generic,rockchip",
+    "name": "FnNAS Official Base Image (Rockchip)"
+  },
+  "led": []
+}

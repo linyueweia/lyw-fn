@@ -1,0 +1,130 @@
+#==========================================================================
+# 每板一个工作流 —— 生成物：由 tools/genboard.py 从本模板渲染，手改即被门禁判红。
+#
+# 为什么生成而不是手抄：5 块板的编排 95% 相同，手抄必然漂移（7 仓时代同一段
+# 编排出过 6 个版本）。板级事实只在 boards/<id>/board.toml，编排只在
+# build.yml + 本模板，两边由 tools/workflow-plan-lint.py --parity 逐步骤钉着。
+#
+# 为什么单板工作流不带 push / schedule：带了就会 push 一次触发两份文件，
+# 同一块板的 DTB 验两遍、门禁跑两遍，白烧 runner。push 分片归 build.yml。
+#==========================================================================
+name: 飞牛 · LYT T68M（RK3568）（lyt-t68m）
+
+on:
+  workflow_dispatch:
+    inputs:
+      task:
+        description: "auto=验 DTB 后出镜像 / check=只跑门禁 / dtb=只编 DTB / image=直接出镜像"
+        type: choice
+        default: auto
+        options: [auto, check, dtb, image]
+      base_tag:
+        description: "基镜像 release tag（latest=产线最新正式版）"
+        type: string
+        default: latest
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fnos-lyt-t68m
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    name: 契约门禁（lyt-t68m）
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Python 版本（tomllib 需要 3.11+）
+        run: python3 -V
+
+      # 单一入口：与本地 `bash tools/verify-all.sh` 跑的是同一串判据。
+      # 分步骤各写一遍是合并前的老毛病 —— workflow 里少一条，本地绿、CI 绿，
+      # 而那条判据其实谁都没跑（7 仓时代"六环门禁"就是这么退化的）。
+      - name: 离线全仓自检（契约/生成物/仓位/判据自测/编排/语法）
+        run: bash tools/verify-all.sh
+
+      - name: 本板契约校验
+        run: python3 common/board.py verify lyt-t68m
+
+  dtb:
+    name: DTB 快验（lyt-t68m）
+    needs: gate
+    if: "!cancelled() && (inputs.task == 'auto' || inputs.task == 'dtb' || inputs.task == 'image')"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 dtc / fdtget
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq device-tree-compiler
+
+      - name: 缓存内核树
+        uses: actions/cache@v4
+        with:
+          path: .kernel
+          key: fnos-kernel-lyt-t68m-${{ hashFiles('boards/**/board.toml') }}
+
+      - name: 编译板级 DTB（飞牛 6.18 树）+ 板级判据
+        run: bash common/build-dtb.sh lyt-t68m
+
+      - name: 上传 DTB
+        uses: actions/upload-artifact@v4
+        with:
+          name: dtb-lyt-t68m
+          path: out/lyt-t68m/*.dtb
+          if-no-files-found: error
+
+  build:
+    name: 镜像构建（lyt-t68m）
+    needs: [gate, dtb]
+    if: "!cancelled() && inputs.task != 'check' && inputs.task != 'dtb'"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装依赖
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq device-tree-compiler parted xz-utils btrfs-progs e2fsprogs kmod
+
+      - name: 下载 DTB
+        uses: actions/download-artifact@v4
+        with:
+          name: dtb-lyt-t68m
+          path: out/lyt-t68m
+
+      - name: 取基镜像 + 装配
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          bash common/fetch-base.sh --out "out/lyt-t68m/.base.img" --tag "${{ inputs.base_tag }}"
+          bash common/assemble.sh lyt-t68m --base "out/lyt-t68m/.base.img"
+
+      - name: 镜像自证
+        run: |
+          set -euo pipefail
+          LABEL="$(python3 common/board.py get lyt-t68m base.label)"
+          bash common/image-gate.sh lyt-t68m "out/lyt-t68m/fnos_Mainland-PE_arm_12_${LABEL}.img"
+
+      - name: 板级追加判据（板目录自带脚本）
+        run: |
+          EXTRA="$(python3 common/board.py get lyt-t68m gates.image_extra)"
+          if [ -n "$EXTRA" ]; then bash "boards/lyt-t68m/$EXTRA" out/lyt-t68m/*.img; else echo "（本板无追加判据）"; fi
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: fnos-lyt-t68m
+          path: |
+            out/lyt-t68m/*.img.xz
+            out/lyt-t68m/SHA256SUMS
+            out/lyt-t68m/image-manifest.json
+          if-no-files-found: error

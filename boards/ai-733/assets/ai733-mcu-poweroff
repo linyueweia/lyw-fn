@@ -1,0 +1,139 @@
+#!/usr/bin/python3
+# -*- coding: utf-8 -*-
+"""AI733 (RK3588) MCU 真正断电 —— systemd-shutdown hook.
+
+【为什么需要这个文件】
+  AI733 的整机 12V 轨由板载 MCU（innohi mcu_s105，i2c4@0x40）掌管，不是
+  RK806 PMIC 说了算。内核关机只走 PMIC 的 DEVICE_OFF（SoC 掉电），但 MCU
+  没收到"正常关机"帧，会把 SoC 掉电当成异常，重新拉电 —— 表现就是
+  「点关机 → 自动重启」。飞牛/官方内核没有 innohi 驱动，DTS 里写
+  mcu,system-power-controller / wdt_* 没有任何代码消费，必须由用户态
+  在关机末段主动发 i2c 断电帧。
+
+【帧的来源】
+  linyueweia/ai 仓库 mcu/armbian/ai733-mcu-poweroff.sh（Armbian 侧实证）：
+      i2ctransfer -y 4 w7@0x40 01 00 00 00 ff 00 00
+  本脚本等价实现，但不依赖 i2c-tools（飞牛 rootfs 里没有 i2ctransfer），
+  用标准库 fcntl 的 I2C_SLAVE ioctl 直接写 /dev/i2c-4。
+  内核 CONFIG_I2C_CHARDEV=y（unifreq/linux-6.18.y defconfig），/dev/i2c-4 必在。
+
+【为什么不用 Debian 侧 mcuDaemon.sh】
+  那个是 60 秒看门狗喂狗机制，依赖 /sys/devices/platform/misc_power_en/mcu
+  平台驱动；飞牛官方内核没有该驱动，硬搬会死循环刷错。关机帧才是与内核
+  无关、可移植的正解。
+
+【安装位置】
+  <rootfs>/usr/lib/systemd/system-shutdown/ai733-mcu-poweroff
+  systemd 关机末段会以 poweroff / reboot / halt / kexec 为参数执行本目录下
+  所有可执行文件。reboot 绝不能发帧（否则重启会变成断电）。
+"""
+
+import fcntl
+import os
+import subprocess
+import sys
+import time
+
+I2C_BUS = 4
+MCU_ADDR = 0x40
+I2C_SLAVE = 0x0703
+# w7@0x40: 01 00 00 00 ff 00 00
+FRAME = bytes([0x01, 0x00, 0x00, 0x00, 0xFF, 0x00, 0x00])
+
+
+def log(msg):
+    print("AI733 MCU: " + msg, flush=True)
+    try:
+        with open("/dev/kmsg", "w") as kmsg:
+            kmsg.write("<4>AI733 MCU: %s\n" % msg)
+    except Exception:
+        pass
+
+
+def park_rotating_disks():
+    """旋转盘先驻停：直接断轨会触发紧急磁头回收（明显咔哒声）。"""
+    hdparm = None
+    for p in ("/usr/sbin/hdparm", "/sbin/hdparm", "/usr/bin/hdparm"):
+        if os.access(p, os.X_OK):
+            hdparm = p
+            break
+    if hdparm is None:
+        return
+    try:
+        entries = sorted(os.listdir("/sys/block"))
+    except Exception:
+        return
+    for name in entries:
+        if not name.startswith("sd"):
+            continue
+        try:
+            if open("/sys/block/%s/queue/rotational" % name).read().strip() != "1":
+                continue
+        except Exception:
+            continue
+        dev = "/dev/" + name
+        try:
+            subprocess.run([hdparm, "-y", dev],
+                           stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=5)
+            log("%s 已请求驻停" % dev)
+        except Exception as exc:
+            log("%s 驻停失败: %s" % (dev, exc))
+
+
+def send_frame():
+    dev = "/dev/i2c-%d" % I2C_BUS
+    if not os.path.exists(dev):
+        log("%s 不存在（i2c-dev 未启用？）" % dev)
+        return False
+    try:
+        fd = os.open(dev, os.O_RDWR)
+        try:
+            fcntl.ioctl(fd, I2C_SLAVE, MCU_ADDR)
+            os.write(fd, FRAME)
+        finally:
+            os.close(fd)
+        log("已向 %s@0x%02x 发送断电帧 %s"
+            % (dev, MCU_ADDR, FRAME.hex(" ")))
+        return True
+    except Exception as exc:
+        log("i2c 直写失败: %s" % exc)
+
+    # 兜底：若以后装了 i2c-tools，用厂商同款命令再试一次
+    for tool in ("/usr/sbin/i2ctransfer", "/usr/bin/i2ctransfer"):
+        if not os.access(tool, os.X_OK):
+            continue
+        try:
+            subprocess.run([tool, "-y", str(I2C_BUS), "w7@0x%02x" % MCU_ADDR,
+                            "0x01", "0x00", "0x00", "0x00",
+                            "0xff", "0x00", "0x00"],
+                           stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=5)
+            log("i2ctransfer 兜底已发送断电帧")
+            return True
+        except Exception as exc:
+            log("i2ctransfer 兜底失败: %s" % exc)
+    return False
+
+
+def main():
+    action = sys.argv[1] if len(sys.argv) > 1 else ""
+    # reboot / kexec 绝不能断轨，否则重启会变成关机
+    if action not in ("poweroff", "halt"):
+        return 0
+
+    # systemd 的最终 sync 在 hook 之后执行，这里先自己刷一次
+    try:
+        os.sync()
+    except Exception:
+        pass
+
+    park_rotating_disks()
+    ok = send_frame()
+    if ok:
+        time.sleep(1)  # 给 MCU 时间断轨
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

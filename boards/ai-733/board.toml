@@ -1,0 +1,91 @@
+#==========================================================================
+# AI733（RK3588）官方飞牛 fnOS 板级契约
+#
+# 本文件是这块板的**唯一真源**：装配脚本、镜像门禁、CI matrix 全部按它取值。
+# 加一块板 = 复制本文件 + 改事实，不要再去改任何脚本。
+# 字段语义见 README「板级契约」与 common/board.py 的 schema 校验。
+#==========================================================================
+id = "ai-733"
+name = "AI733（RK3588）"
+soc = "rk3588"
+# 板型身份：board.json 的 model.id/name，同时是 DTS 里 /compatible 与 /model 的口径
+model_id = "ai733,rk3588"
+model_name = "AI733 RK3588 Board"
+
+[base]
+# 产物文件名：fnos_Mainland-PE_arm_12_<label>.img（官方风格，不带构建号）
+label = "AI733-RK3588"
+repo = "linyueweia/fnnas-base-images"
+asset = "fnnas-official-arm64-image_rockchip.img.gz"
+tag = "latest"                # latest = 产线最新正式版（排除 src-* 源档）
+
+[dtb]
+name = "rk3588-ai-733.dtb"
+dts = "dts/rk3588-ai-733.dts"
+
+[kernel]
+# 铁律：DTB 必须与飞牛内核同树编译（vendor 6.1 树的 iommu 串与 6.18 不通用）
+repo = "https://github.com/unifreq/linux-6.18.y.git"
+ref = "main"
+
+[payload]
+# 16MiB 窗口 + 实机件载荷：由原厂 idbloader + u-boot.itb 拼成，
+# 起点 17408 = LBA34（GPT 分区项区结束），不碰母本分区表。
+url = "https://github.com/linyueweia/ai-ff/raw/435d5bee1a2775ee30caa07d450ef3000ced26ab/uboot/ai733-fnos-loader.bin.gz"
+compression = "gzip"
+sha256 = "f5ef1b748d0b34af6517acf680cbf85dec2d2af144459960fcf41600af404eb2"     # 解压后喂进镜像的字节
+sha256_source = "7025d3d6b9f1011c184f66771f094ee78cacee45dd474e2cc355cd48a4051d15"  # 仓外源件
+offset = 17408
+window = 16777216
+require_magic = ["RKNS@0x8000", "FIT@0x800000"]
+
+[env]
+# boot.scr 实测读 ${prefix}armbianEnv.txt；fnEnv.txt 也写一份，换 boot.scr 版本不至于落空。
+# 底稿永远是基镜像自带那份，只改 fdtfile/kernelfile（整份覆盖会黑屏，见 docs）。
+files = ["fnEnv.txt", "armbianEnv.txt"]
+kernel_name = "Image"          # boot.scr 加载 ${prefix}Image，内核必须落在这个名字上（裸 arm64 Image）
+unset = ["initrdfile"]
+[env.set]
+soc = "rk3588"                 # 部分 boot.scr 用 soc 决定 serial_port=ttyS2，不设则 console 哑掉
+extraargs = "cma=256M"
+
+[assemble]
+remove_extlinux = true
+anchor_fstab = true
+mask = ["nut-monitor", "nut-server", "exim4"]
+# 负向断言：风扇用户态服务靠 board.json 的 fan 段，被 mask 就是风扇彻底不转
+must_not_mask = ["pwm-fancontrol"]
+
+[identity]
+# 换盘身份：与板上 eMMC 的同源系统撞 UUID/PARTUUID → 内核挂错根（2026-12-11 实机）
+renew_fs_uuid = true
+renew_partuuid = "1,2"
+[env.identity_set]
+# 换完身份才写 rootdev/rootfstype：{uuid}/{fstype} 由装配器按新值填充
+rootdev = "UUID={uuid}"
+rootfstype = "{fstype}"
+
+[board_json]
+file = "assets/board.json"
+model_id = "ai733,rk3588"
+model_name = "AI733 RK3588 Board"
+require = ["fan"]
+fan = [{ name = "CPU-FAN", tsysfs = "/sys/class/thermal/thermal_zone0/temp", fsysfs = "/sys/devices/platform/pwm-fan/hwmon/hwmon0/pwm1", start_speed = 100, start_temp = 45, max_speed = 255, temp_div = 350 }]
+
+# ── 板级件 ────────────────────────────────────────────────────────────────
+# MCU 断电 hook：整机 12V 轨由板载 MCU（i2c4@0x40）掌管，内核只走 PMIC DEVICE_OFF，
+# MCU 收不到「正常关机」帧就把掉电当异常重新拉电 —— 这是「点关机变重启」的正解。
+[[inject]]
+src = "assets/ai733-mcu-poweroff"
+dst = "/usr/lib/systemd/system-shutdown/ai733-mcu-poweroff"
+mode = "0755"
+
+[[enable]]
+unit = "pwm-fancontrol.service"
+wants = "sysinit.target.wants"
+
+[hooks]
+p1 = "hooks/p1-post.sh"
+
+[gates]
+dts = ["gates/dts-gate.sh"]

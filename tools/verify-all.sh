@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+#==========================================================================
+# tools/verify-all.sh —— 离线全仓自检（不需要 root、不需要内核树、不联网）
+#
+# 只跑「能在任何机器上跑」的判据；DTB 编译与镜像装配需要 Linux + root，
+# 由 CI 与实机验收覆盖。这里全绿不代表镜像一定能起，代表**契约与判据本身**没走样。
+#==========================================================================
+set -uo pipefail
+cd "$(dirname "$0")/.." || exit 2
+
+FAIL=0
+run() {
+    local name="$1"; shift
+    printf '\n== %s\n' "$name"
+    if "$@" >/tmp/fn-verify.log 2>&1; then
+        tail -2 /tmp/fn-verify.log | sed 's/^/   /'
+    else
+        echo "   ✗ 失败：$name"; sed 's/^/   /' /tmp/fn-verify.log | tail -20; FAIL=1
+    fi
+}
+
+run "契约 schema 负例自测"        python3 common/board.py selftest
+run "契约（全部板）"              python3 common/board.py verify-all
+run "生成物一致性"                python3 tools/genboard.py --check
+run "全仓契约门禁"                python3 tools/contract-gate.py
+run "契约门禁负例自测"            python3 tools/contract-gate.py --selftest
+run "分片策划负例自测"            python3 tools/plan-boards.py --selftest
+run "编排推演负例自测"            python3 tools/workflow-plan-lint.py --selftest
+run "生成版 vs 权威版一致性"      python3 tools/workflow-plan-lint.py --parity
+run "编排推演（全工作流）"        python3 tools/workflow-plan-lint.py
+run "文档相对链接"                python3 tools/link-audit.py
+
+# 装配件逐个负例自测：判据不能红，就等于没查（每条都有真实事故背书）
+run "载荷注入负例自测"            python3 common/payload-inject.py --selftest
+run "引导 env 负例自测"           python3 common/env-edit.py --selftest
+run "rootfs 操作负例自测"         python3 common/rootfs-ops.py --selftest
+run "GPT 修补负例自测"            python3 common/gpt-fix.py --selftest
+run "换盘身份负例自测"            python3 common/reuuid-sync.py --selftest
+run "DTS 语法门负例自测"          python3 common/dts-lint.py --selftest
+run "镜像门禁负例自测"            bash common/image-gate.sh --selftest
+
+# 仓内静态材料（通用五类）：所有板共用一份判据
+run "仓内静态材料门禁"            bash common/repo-static.sh
+
+# 板级特有静态判据（契约 [gates].repo 声明的才跑）
+printf '\n== 板级静态判据（[gates].repo）\n'
+for b in $(python3 common/board.py boards); do
+    for g in $(python3 common/board.py list "$b" gates.repo); do
+        if bash "boards/$b/$g"; then :; else echo "   ✗ $b/$g"; FAIL=1; fi
+    done
+done
+
+# board.json：静态件逐板核对（有 board_json 的板才查）
+printf '\n== board.json 判据（仓内静态件）\n'
+for b in $(python3 common/board.py boards); do
+    f="$(python3 common/board.py get "$b" board_json.file)"
+    [ -n "$f" ] || continue
+    if python3 common/board-json-check.py "boards/$b/$f" "$b"; then :; else echo "   ✗ $b"; FAIL=1; fi
+done
+
+printf '\n== Python / shell 语法\n'
+if python3 - <<'PY'
+import ast, glob, sys
+bad = 0
+for p in glob.glob('common/*.py') + glob.glob('tools/*.py') + glob.glob('boards/*/gates/*.py'):
+    try:
+        ast.parse(open(p, encoding='utf-8').read(), p)
+    except SyntaxError as e:
+        print(f"✗ {p}: {e}"); bad = 1
+sys.exit(bad)
+PY
+then :; else echo "   ✗ Python 语法"; FAIL=1; fi
+if bash -n common/*.sh boards/*/hooks/*.sh boards/*/gates/*.sh tools/verify-all.sh 2>/tmp/fn-sh.log; then
+    echo "   ✓ shell 语法"
+else
+    echo "   ✗ shell 语法"; cat /tmp/fn-sh.log | head -10; FAIL=1
+fi
+
+echo
+if [ "$FAIL" = 0 ]; then
+    echo "✅ 离线自检全绿（契约 / 生成物 / 门禁自测 / 编排 / 文档 / 语法）"
+else
+    echo "❌ 离线自检有失败项 —— 逐条见上"
+fi
+exit "$FAIL"

@@ -1,0 +1,76 @@
+#==========================================================================
+# HINLINK H88K（RK3588）官方飞牛 fnOS 板级契约
+#
+# 本板没有可用的官方 fnOS 镜像（现成的 fnos_*_HINLINK-H88K 包都起不来）。
+# 唯一跑通的配方：拿官方 T6 通用基镜像当母本，只换三件 —— 也就是本框架的默认路线。
+# 配方来源：boards/hinlink-h88k/docs/H88K-fnOS-可用配方.md（2026-10-26 实机启动）
+#==========================================================================
+id = "hinlink-h88k"
+name = "HINLINK H88K（RK3588）"
+soc = "rk3588"
+model_id = "hlink,h88k"
+model_name = "HINLINK H88K V3"
+
+[base]
+label = "HINLINK-H88K"
+repo = "linyueweia/fnnas-base-images"
+asset = "fnnas-official-arm64-image_rockchip.img.gz"
+tag = "latest"
+
+[dtb]
+name = "rk3588-hlink-h88k.dtb"
+dts = "dts/rk3588-hlink-h88k.dts"
+
+[kernel]
+repo = "https://github.com/unifreq/linux-6.18.y.git"
+ref = "main"
+
+[payload]
+# 32MiB 窗口。本件恰好等于窗口长度（33537024 B），不需要 trim/pad。
+url = "https://github.com/linyueweia/lyw-hk/raw/93be51cf8a0b931133bb9034e8108d45b31444fc/uboot/h88k-istoreos2025-first32m.bin"
+sha256 = "7749c9b6fb077c0be0e4a7ca43d10a04da9152a20d07b8754a68cc414d247c09"
+offset = 17408
+window = 33554432
+require_magic = ["RKNS@0x8000", "FIT@0x800000"]
+
+[env]
+files = ["fnEnv.txt"]
+unset = ["initrdfile"]
+[env.set]
+extraargs = "cma=256M"
+
+[assemble]
+remove_extlinux = true
+anchor_fstab = true
+mask = ["nut-monitor", "nut-server", "exim4"]
+# 风扇/存储/NAS 相关服务一个都不能 mask：mask pwm-fancontrol 或 networking 就是真故障
+must_not_mask = ["pwm-fancontrol", "smartmontools", "networking"]
+
+[board_json]
+file = "assets/board.json"
+model_id = "hlink,h88k"
+model_name = "HINLINK H88K V3"
+require = ["led", "fan"]
+led = [{ sysfs = "blue:net", trigger = "default-on" }, { sysfs = "amber:sata", trigger = "disk-activity" }]
+fan = [{ name = "fan0", tsysfs = "/sys/devices/virtual/thermal/thermal_zone0/temp", fsysfs = "/sys/devices/virtual/thermal/cooling_device0/cur_state", start_speed = 1, max_speed = 4, start_temp = 45, temp_div = 1000 }]
+
+# ── 板级件 ────────────────────────────────────────────────────────────────
+# NPU 三核：真正的根因在 DTB（iommu@fdab9000 把三核 MMU bank 合并），DTB 已按官方 T6 补齐；
+# 用户态 ai-runtime 装在 /vol1/@appcenter（首启才下载），构建期改不到库文件，
+# 所以用首启 oneshot 把 rknnlite 的默认 core_mask 从 AUTO 改成 ALL（三核 9.41 vs 单核 7.32 inf/s）。
+[[inject]]
+src = "assets/h88k-fix-rknn-core.sh"
+dst = "/usr/local/sbin/h88k-fix-rknn-core.sh"
+mode = "0755"
+
+[[inject]]
+src = "assets/h88k-fix-rknn-core.service"
+dst = "/etc/systemd/system/h88k-fix-rknn-core.service"
+mode = "0644"
+
+[[enable]]
+unit = "h88k-fix-rknn-core.service"
+wants = "multi-user.target.wants"
+
+[gates]
+dts = ["gates/dts-gate.sh"]

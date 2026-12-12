@@ -1,0 +1,18 @@
+# 一律 LF：Windows 提交时 CRLF 会让 `#!/usr/bin/env bash\r` 在 CI 上 bad interpreter，
+# 而且是「本地跑得好、CI 一执行就报错」这种最难查的形态。
+* text=auto eol=lf
+*.sh text eol=lf
+*.py text eol=lf
+*.yml text eol=lf
+*.toml text eol=lf
+*.md text eol=lf
+# 二进制件不做转换
+*.dtb binary
+*.bin binary
+*.img binary
+*.itb binary
+*.patch binary
+*.tar.gz binary
+*.scr binary
+*.ini binary
+*.ko binary

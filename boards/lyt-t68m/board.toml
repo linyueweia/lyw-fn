@@ -1,0 +1,83 @@
+#==========================================================================
+# LYT T68M（RK3568）官方飞牛 fnOS 板级契约
+#
+# 本板是飞牛线的**起点仓**（xck-nas）：完整展开式 DTS + 官方通用基镜像打包。
+# 配方来源：boards/lyt-t68m/docs/
+#
+# ⚠ 成熟度：legacy —— **本板方案不是标准范式**，只保留「已实机验收」的事实。
+#   标准范式以 dc-a588（原 GF 仓）为基线，差异清单见 [meta].legacy_notes 指向的文档。
+#   新板请抄 dc-a588 / ai-733，不要抄本板（尤其不要抄 4056 行完整 dump DTS）。
+#==========================================================================
+id = "lyt-t68m"
+name = "LYT T68M（RK3568）"
+soc = "rk3568"
+model_id = "lyt,t68m"
+model_name = "LYT T68M"
+
+# 成熟度：本板是起点仓，**偏离标准范式**（完整 dump DTS + 无 board.json）。
+# board.py 会强制要求 legacy 板给出偏离清单，免得后来者把它当模板抄。
+[meta]
+legacy = true
+legacy_notes = "docs/待对齐.md"
+
+[base]
+label = "LYT-T68M"
+repo = "linyueweia/fnnas-base-images"
+asset = "fnnas-official-arm64-image_rockchip.img.gz"
+tag = "latest"
+
+[dtb]
+name = "rk3568-lyt-t68m.dtb"
+dts = "dts/rk3568-lyt-t68m.dts"
+
+[kernel]
+repo = "https://github.com/unifreq/linux-6.18.y.git"
+ref = "main"
+
+[payload]
+# 32MiB 全量前缀件（LYW 仓构建的 iStoreOS U-Boot）：
+#   U-Boot 2025.10-OpenWrt / ddr-v1.23，boot_targets 已是 mmc 优先，含 fdt_fixup_memory。
+# 弃用飞牛官方 2026.04-TRIM：RK3568 上跑不完全链路（实测 booti 后无输出）。
+url = "https://github.com/linyueweia/xck-nas/raw/76bc4b67296cd261083a50ff616643dbf221954a/uboot/lyw-istoreos-first32m.bin"
+sha256 = "603b969860be1d91bc862cfef5508ee0b8a32bdf9fc4bf174a06c6b98d27f7a5"   # [17408:] 切片
+sha256_source = "c7d0dd7b0ad590f44e23ab23d609ec300f693d9dea040f6aa3f01548ff64ceae"
+src_offset = 17408
+offset = 17408
+window = 33554432
+require_magic = ["RKNS@0x8000", "FIT@0x800000"]
+
+[env]
+files = ["fnEnv.txt"]
+unset = ["initrdfile"]
+[env.set]
+extraargs = "cma=256M"        # 官方 R5S 同款；256M 时 rknpu 339MB 请求必失败（闭源驱动整机挂死）
+
+[assemble]
+remove_extlinux = true
+anchor_fstab = true
+mask = ["nut-monitor", "nut-server", "exim4"]
+must_not_mask = ["pwm-fancontrol", "networking"]
+
+# ── 板级件 ────────────────────────────────────────────────────────────────
+# 硬件看门狗保命件：官方 fnOS 对 /dev/watchdog 零管理（/usr/trim 无一引用），
+# 内核整机挂死（如 NPU CMA 分配失败路径）只能人工断电；喂狗脚本 + 开机自启，超时硬复位自愈。
+[[inject]]
+src = "assets/lyt-t68m-watchdog.sh"
+dst = "/usr/local/sbin/lyt-t68m-watchdog.sh"
+mode = "0755"
+
+[[inject]]
+src = "assets/lyt-t68m-watchdog.service"
+dst = "/etc/systemd/system/lyt-t68m-watchdog.service"
+mode = "0644"
+
+[[enable]]
+unit = "lyt-t68m-watchdog.service"
+wants = "multi-user.target.wants"
+
+[gates]
+dts = ["gates/verify-t68m-media-dts.sh"]
+# 通用静态材料判据（eMMC 劫持/extlinux 残留/整链大件/固定 /tmp）由 common/repo-static.sh
+# 统一覆盖；本板没有额外的板级静态判据
+# 与官方 R5S 同 SoC 参照件对标（T68M 无例外：媒体簇必须逐节点一致）
+parity = "refs/rk3568-nanopi-r5s-official.dtb"

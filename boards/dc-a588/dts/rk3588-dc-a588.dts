@@ -1,0 +1,965 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * DCZTL DC A588 —— 官方飞牛（unifreq/linux-6.18.y）板级设备树
+ *
+ * 移植路线（2026-11-30）：
+ *   厂商版 DTS（refs/vendor-baseline/，vendor 6.1 SDK，与魔改飞牛固件配套）
+ *   → 按同厂兄弟板 rk3588-lz-d3588.dts（jjm2473 移植、已上游进 unifreq 树）
+ *     的骨架重写，SoC 级全部取自官方飞牛内核树。
+ *
+ * 加速器口径 = 飞牛内核发行包厂商模块的 of_match（lyw-hk 线取证）：
+ *   include rk3588-vngpu.dtsi（厂商媒体全家桶：mpp_srv/vdpu/rkvdec-v2/rkvenc/
+ *   jpegd/jpege/iep/rga/av1d/rknpu/厂商 GPU + rng + crypto + system_monitor）
+ *   + rk3588-vgnpu-supply.dtsi（rkvenc0/1、gpu、rknpu 供电与开关）
+ *   → GPU 覆盖为 rockchip,rk3588-mali-csf + arm,mali-valhall 两串（与官方 T6
+ *     逐字一致）；bifrost / valhall-csf 一律不写，否则被 panfrost / panthor 抢。
+ *     NPU = rockchip,rk3588-rknpu
+ *     （三核一体 + 四 bank IOMMU，均由 vngpu.dtsi 给齐）。
+ *   → 主线那组 rknn_core_1/2 与 iommu@fdaca000/fdada000 不启用：前者 reg 与
+ *     rknpu 的三段 reg 重叠，后者会以 rk_iommu 抢 rknpu 的 npu1/2 共享中断线
+ *     （H88K 实测 job timeout 死循环）。
+ *
+ * 与厂商版的行为差异（有意，每条都有出处）：
+ *   · /chosen 无 bootargs —— root 由引导器现场取（2026-11-30 挂根事故）
+ *   · fiq-debugger 不存在（unifreq 树本就没有）→ uart2 直出 ttyS2
+ *   · 蓝牙走主线等价物：uart8 + serdev "brcm,bcm43752-bt"（hci_bcm），
+ *     BT_REG_ON=GPIO0_C6 / HOST_WAKE_BT=GPIO0_C5 / BT_WAKE_HOST=GPIO0_PA0；
+ *     厂商的 bluetooth-platdata 不在本树，故不移植它
+ *   · WiFi（AP6275P / BCM43752）**整体关闭** —— pcie2x1l0 + WL_REG_ON 均 disabled。
+ *     原因见文件末尾 &pcie2x1l0 的取证注释：主线 brcmfmac 与这颗芯片的固件
+ *     握手失败（FW failed to initialize），本树不再支持 WiFi；GG 线走 vendor
+ *     6.1 内核+厂商固件才正常
+ *   · USB OTG 口(fc000000) 写 dr_mode="otg"：厂商真件与官方 T6 同为 otg
+ *   · IR（pwm11 remotectl）不移植 —— remotectl 是 Android BSP 厂商驱动，
+ *     unifreq 树没有；NAS 不用遥控
+ *   · LCD/MIPI/触摸/摄像头全套厂商件不移植 —— 本板无屏无摄像头
+ *   · vendor 平台件（wlan-platdata/ztl_upan_data/rockchip_suspend）不移植，
+ *     驱动不在本树
+ */
+
+/dts-v1/;
+
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/leds/common.h>
+#include <dt-bindings/input/input.h>
+#include <dt-bindings/pinctrl/rockchip.h>
+#include <dt-bindings/soc/rockchip,vop2.h>
+#include "rk3588.dtsi"
+#include "rk3588-rk806-single.dtsi"
+#include "rk3588-vngpu.dtsi"
+#include "rk3588-vgnpu-supply.dtsi"
+
+/ {
+	model = "DCZTL DC A588";
+	compatible = "dcztl,dc-a588", "rockchip,rk3588";
+
+	aliases {
+		mmc0 = &sdhci;
+		mmc1 = &sdmmc;
+	};
+
+	/* 官方飞牛链路（boot.scr → fnEnv/armbianEnv）根分区现场取 UUID，
+	 * DTB 绝不携带 bootargs —— 见 refs/vendor-baseline 头部事故记录 */
+	chosen {
+		stdout-path = "serial2:1500000n8";
+	};
+
+	adc_keys: adc-keys {
+		compatible = "adc-keys";
+		io-channels = <&saradc 1>;
+		io-channel-names = "buttons";
+		keyup-threshold-microvolt = <1800000>;
+		poll-interval = <100>;
+
+		vol-up-key {
+			label = "volume up";
+			linux,code = <KEY_VOLUMEUP>;
+			press-threshold-microvolt = <17000>;
+		};
+
+		vol-down-key {
+			label = "volume down";
+			linux,code = <KEY_VOLUMEDOWN>;
+			press-threshold-microvolt = <417000>;
+		};
+
+		menu-key {
+			label = "menu";
+			linux,code = <KEY_MENU>;
+			press-threshold-microvolt = <890000>;
+		};
+
+		back-key {
+			label = "back";
+			linux,code = <KEY_BACK>;
+			press-threshold-microvolt = <1235000>;
+		};
+	};
+
+	/* 板载 es8388（i2c7@11，i2s0 主控）；es8328 主线驱动匹配 everest,es8328。
+	 * 厂商版是 rockchip,multicodecs-card（厂商声卡驱动，本树没有）
+	 * → 按主线 simple-audio-card 重写；spk-con/hp-con 两根功放使能脚
+	 *   属厂商绑定，主线 simple-card 不支持，喇叭通道常开（NAS 外接
+	 *   HDMI/USB 音频为主，模拟口可接受）。 */
+	analog_sound: analog-sound {
+		compatible = "simple-audio-card";
+		pinctrl-names = "default";
+		pinctrl-0 = <&hp_det>;
+		simple-audio-card,name = "rockchip,es8388";
+		simple-audio-card,format = "i2s";
+		simple-audio-card,bitclock-master = <&masterdai>;
+		simple-audio-card,frame-master = <&masterdai>;
+		simple-audio-card,hp-det-gpios = <&gpio1 RK_PD5 GPIO_ACTIVE_HIGH>;
+		simple-audio-card,mclk-fs = <256>;
+		status = "okay";
+		simple-audio-card,routing =
+			"Headphone", "LOUT1",
+			"Headphone", "ROUT1",
+			"Speaker", "LOUT2",
+			"Speaker", "ROUT2",
+			"LINPUT1", "Main Mic",
+			"LINPUT2", "Main Mic",
+			"RINPUT1", "Headset Mic",
+			"RINPUT2", "Headset Mic";
+		simple-audio-card,widgets =
+			"Microphone", "Main Mic",
+			"Microphone", "Headset Mic",
+			"Headphone", "Headphone",
+			"Speaker", "Speaker";
+		simple-audio-card,cpu {
+			sound-dai = <&i2s0_8ch>;
+		};
+		masterdai: simple-audio-card,codec {
+			sound-dai = <&es8388>;
+			system-clock-frequency = <12288000>;
+		};
+	};
+
+	hdmi0-con {
+		compatible = "hdmi-connector";
+		type = "a";
+
+		port {
+			hdmi0_con_in: endpoint {
+				remote-endpoint = <&hdmi0_out_con>;
+			};
+		};
+	};
+
+	hdmi1-con {
+		compatible = "hdmi-connector";
+		type = "a";
+
+		port {
+			hdmi1_con_in: endpoint {
+				remote-endpoint = <&hdmi1_out_con>;
+			};
+		};
+	};
+
+	leds: leds {
+		compatible = "gpio-leds";
+		work_led: work {
+			/* 面板指示灯实物接在 GPIO4_B0（厂商 rk3588-ztl-a588.dts 同此脚）。
+			 * 原写成 gpio3 RK_PB7 是 GT911 触摸屏 reset 脚，灯根本不在这颗脚上，
+			 * 导致 heartbeat 一直在闪一颗不存在的灯、面板长期常亮。
+			 * 该脚同时被 vcc5v0_host 占用且恒高，那个节点已改为 disabled。
+			 */
+			gpios = <&gpio4 RK_PB0 GPIO_ACTIVE_HIGH>;
+			linux,default-trigger = "heartbeat";
+		};
+	};
+
+	vcc12v_dcin: vcc12v-dcin {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc12v_dcin";
+		regulator-always-on;
+		regulator-boot-on;
+		regulator-min-microvolt = <12000000>;
+		regulator-max-microvolt = <12000000>;
+	};
+
+	vcc5v0_sys: vcc5v0-sys {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc5v0_sys";
+		regulator-always-on;
+		regulator-boot-on;
+		regulator-min-microvolt = <5000000>;
+		regulator-max-microvolt = <5000000>;
+		vin-supply = <&vcc12v_dcin>;
+	};
+
+	vcc5v0_usbdcin: vcc5v0-usbdcin {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc5v0_usbdcin";
+		regulator-always-on;
+		regulator-boot-on;
+		regulator-min-microvolt = <5000000>;
+		regulator-max-microvolt = <5000000>;
+		vin-supply = <&vcc12v_dcin>;
+	};
+
+	vcc5v0_usb: vcc5v0-usb {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc5v0_usb";
+		regulator-always-on;
+		regulator-boot-on;
+		regulator-min-microvolt = <5000000>;
+		regulator-max-microvolt = <5000000>;
+		vin-supply = <&vcc5v0_usbdcin>;
+	};
+
+	/* GPIO4_B0 是面板指示灯，不是 USB 5V 使能。厂商 rk3588-ztl-a588.dts 里
+	 * 该节点就是 status = "disabled"，全树无任何引用；照抄 RK3588 EVB 的
+	 * USB 供电块会把这颗脚长期拉高，导致指示灯常亮、心跳无效。
+	 */
+	vcc5v0_host: vcc5v0-host {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc5v0_host";
+		regulator-boot-on;
+		regulator-always-on;
+		regulator-min-microvolt = <5000000>;
+		regulator-max-microvolt = <5000000>;
+		enable-active-high;
+		gpio = <&gpio4 RK_PB0 GPIO_ACTIVE_HIGH>;
+		vin-supply = <&vcc5v0_usb>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&vcc5v0_host_en>;
+		status = "disabled";
+	};
+
+	/* 5V 风扇供电使能：GPIO4_A5，高有效。厂商同名节点 vcc5v0-fan，
+	 * boot-on + always-on，开机即供电，风扇直接起转。
+	 */
+	vcc5v0_fan: vcc5v0-fan {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc5v0_fan";
+		regulator-min-microvolt = <5000000>;
+		regulator-max-microvolt = <5000000>;
+		regulator-boot-on;
+		regulator-always-on;
+		enable-active-high;
+		gpio = <&gpio4 RK_PA5 GPIO_ACTIVE_HIGH>;
+		status = "okay";
+	};
+
+	/* 12V 风扇：pwm3（GPIO3_B2）20kHz 调速。
+	 * cooling-levels 与厂商 rk3588-ztl-a588.dts 同值（0/50/100/150/200/255）。
+	 * 注意：厂商写的 `rockchip,temp-trips` 是 vendor 6.1 pwm-fan 私有扩展，
+	 * unifreq 6.18 主线 pwm-fan 不认（厂商自己的 05_fnOS_dc-a588.dtb 里也没有），
+	 * 写了只会被忽略、造成"有温控"的错觉 ⇒ 不写。调速交给用户态原厂
+	 * pwm-fancontrol.service 读 /boot/board.json 的 fan 段（temp_div=350
+	 * ⇒ 真实 16℃ 起转、42℃ 全速），见 assets/dc-a588/board.json。
+	 */
+	fan: pwm-fan {
+		compatible = "pwm-fan";
+		#cooling-cells = <2>;
+		pwms = <&pwm3 0 50000 0>;
+		cooling-levels = <0 50 100 150 200 255>;
+		status = "okay";
+	};
+
+	vcc_3v3_sd_s0: vcc-3v3-sd-s0 {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc_3v3_sd_s0";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		vin-supply = <&vcc_3v3_s3>;
+	};
+
+	vcc_1v1_nldo_s3: vcc-1v1-nldo-s3 {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc_1v1_nldo_s3";
+		regulator-always-on;
+		regulator-boot-on;
+		regulator-min-microvolt = <1100000>;
+		regulator-max-microvolt = <1100000>;
+		vin-supply = <&vcc5v0_sys>;
+	};
+
+	pcie20_avdd1v8: pcie20-avdd1v8 {
+		compatible = "regulator-fixed";
+		regulator-name = "pcie20_avdd1v8";
+		regulator-boot-on;
+		regulator-always-on;
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <1800000>;
+		vin-supply = <&avcc_1v8_s0>;
+	};
+
+	pcie30_avdd0v75: pcie30-avdd0v75 {
+		compatible = "regulator-fixed";
+		regulator-name = "pcie30_avdd0v75";
+		regulator-boot-on;
+		regulator-always-on;
+		regulator-min-microvolt = <750000>;
+		regulator-max-microvolt = <750000>;
+		vin-supply = <&avdd_0v75_s0>;
+	};
+
+	pcie30_avdd1v8: pcie30-avdd1v8 {
+		compatible = "regulator-fixed";
+		regulator-name = "pcie30_avdd1v8";
+		regulator-boot-on;
+		regulator-always-on;
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <1800000>;
+		vin-supply = <&avcc_1v8_s0>;
+	};
+
+	/* 4G mini-PCIe 供电（l2 走 lane，本板 4G 可选件） */
+	vcc_3v8_4g: vcc-3v8-4g {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc-3v8-4g";
+		regulator-min-microvolt = <3800000>;
+		regulator-max-microvolt = <3800000>;
+		regulator-boot-on;
+		regulator-always-on;
+		gpio = <&gpio3 RK_PB4 GPIO_ACTIVE_HIGH>;
+		startup-delay-us = <150000>;
+		enable-active-high;
+		pinctrl-names = "default";
+		pinctrl-0 = <&vcc_4g_en>;
+		regulator-enable-ramp-delay = <500>;
+		regulator-ramp-delay = <10000>;
+	};
+
+	/* AP6275P 的 WL_REG_ON（厂商 DTS 里 WIFI,poweren_gpio）= GPIO0_C4。
+	 *
+	 * WiFi 已于 2026-12-04 整体关闭（见 &pcie2x1l0 的说明：主线 brcmfmac 与
+	 * 这颗芯片的固件握手过不去）。这里同步置 disabled，把 GPIO0_C4 释放回
+	 * 空闲状态，不再无意义地给一个不使用的模组供电。
+	 *
+	 * 注意：全树没有任何节点引用本 regulator（已 grep 自证），因此 disabled
+	 * 不会造成 -EPROBE_DEFER（USB PHY 那次踩的就是这个坑）。
+	 * 将来若要启用 WiFi，需同时把本节点与 &pcie2x1l0 改回 okay，并解决固件。 */
+	wifi_wl_reg_on: wifi-wl-reg-on {
+		compatible = "regulator-fixed";
+		regulator-name = "wifi_wl_reg_on";
+		gpio = <&gpio0 RK_PC4 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		regulator-boot-on;
+		regulator-always-on;
+		pinctrl-names = "default";
+		pinctrl-0 = <&wifi_poweren_gpio>;
+		status = "disabled";
+	};
+};
+
+&av1d_mmu {
+	/* vngpu.dtsi 里 compatible 已带 rockchip,iommu-av1d（飞牛内建
+	 * rockchip-iommu-av1d.c 只认这串），这里只需打开 */
+	status = "okay";
+};
+
+&cpu_l0 {
+	cpu-supply = <&vdd_cpu_lit_s0>;
+};
+
+&cpu_l1 {
+	cpu-supply = <&vdd_cpu_lit_s0>;
+};
+
+&cpu_l2 {
+	cpu-supply = <&vdd_cpu_lit_s0>;
+};
+
+&cpu_l3 {
+	cpu-supply = <&vdd_cpu_lit_s0>;
+};
+
+&cpu_b0 {
+	cpu-supply = <&vdd_cpu_big0_s0>;
+};
+
+&cpu_b1 {
+	cpu-supply = <&vdd_cpu_big0_s0>;
+};
+
+&cpu_b2 {
+	cpu-supply = <&vdd_cpu_big1_s0>;
+};
+
+&cpu_b3 {
+	cpu-supply = <&vdd_cpu_big1_s0>;
+};
+
+&gpu {
+	/* 与「真·官方 T6 DTB」逐字一致的串，一个不多一个不少。
+	 * 飞牛厂商 GPU 模块 rkgpu_bifrost_csf.ko 的 of_match 在 6.18 线是
+	 * rockchip,rk3588-mali-csf / arm,mali-valhall（lyw-hk 实机 strings 取证）。
+	 *
+	 * 这两个串**必须避开**（本内核 defconfig 里 DRM_PANFROST=m、DRM_PANTHOR=m，
+	 * of_match 是先注册先绑，不看 compatible 书写顺序）：
+	 *   arm,mali-bifrost    → panfrost 的 match 表里有，会把 GPU 抢走，
+	 *                         它要 nvmem/cooling 配置，绑上即 GPU 全黑；
+	 *   arm,mali-valhall-csf→ panthor 的串（还有 rockchip,rk3588-mali），
+	 *                         同样抢走，与 BSP 模块互斥。
+	 * vngpu.dtsi 原值正是 arm,mali-bifrost，所以这里必须显式覆盖，不能沿用。 */
+	compatible = "rockchip,rk3588-mali-csf", "arm,mali-valhall";
+	power-off-delay-ms = <200>;
+	status = "okay";
+};
+
+&pd_gpu {
+	domain-supply = <&vdd_gpu_s0>;
+};
+
+&pd_npu {
+	domain-supply = <&vdd_npu_s0>;
+};
+
+&gmac0 {
+	/* Use rgmii-rxid mode to disable rx delay inside Soc */
+	phy-mode = "rgmii-rxid";
+	clock_in_out = "output";
+
+	snps,reset-gpio = <&gpio4 RK_PB3 GPIO_ACTIVE_LOW>;
+	snps,reset-active-low;
+	/* Reset time is 20ms, 100ms for rtl8211f */
+	snps,reset-delays-us = <0 20000 100000>;
+
+	pinctrl-names = "default";
+	pinctrl-0 = <&gmac0_miim
+		     &gmac0_tx_bus2
+		     &gmac0_rx_bus2
+		     &gmac0_rgmii_clk
+		     &gmac0_rgmii_bus>;
+
+	tx_delay = <0x43>;
+
+	phy-handle = <&rgmii_phy>;
+	status = "okay";
+};
+
+&mdio0 {
+	rgmii_phy: phy@1 {
+		compatible = "ethernet-phy-ieee802.3-c22";
+		reg = <0x1>;
+		/* RTL8211F + stmmac 的 1000BASE-T EEE 静默丢包
+		 * （同 PHY 同内核 H88K 实机踩过），只关 1000T 的 EEE */
+		eee-broken-1000t;
+	};
+};
+
+&hdmi0 {
+	enable-gpios = <&gpio4 RK_PB1 GPIO_ACTIVE_HIGH>;
+	status = "okay";
+};
+
+&hdmi0_sound {
+	status = "okay";
+};
+
+&hdmi0_in {
+	hdmi0_in_vp0: endpoint {
+		remote-endpoint = <&vp0_out_hdmi0>;
+	};
+};
+
+&hdmi0_out {
+	hdmi0_out_con: endpoint {
+		remote-endpoint = <&hdmi0_con_in>;
+	};
+};
+
+&hdmi1 {
+	enable-gpios = <&gpio4 RK_PB2 GPIO_ACTIVE_HIGH>;
+	status = "okay";
+};
+
+&hdmi1_sound {
+	status = "okay";
+};
+
+&hdmi1_in {
+	hdmi1_in_vp1: endpoint {
+		remote-endpoint = <&vp1_out_hdmi1>;
+	};
+};
+
+&hdmi1_out {
+	hdmi1_out_con: endpoint {
+		remote-endpoint = <&hdmi1_con_in>;
+	};
+};
+
+/* HDMI IN（hdmirx）：厂商标签 hdmirx_ctrler → 本树 hdmi_receiver */
+&hdmi_receiver_cma {
+	status = "okay";
+};
+
+&hdmi_receiver {
+	status = "okay";
+	hpd-trigger-level = <1>;
+	hdmirx-det-gpios = <&gpio2 13 GPIO_ACTIVE_LOW>;
+};
+
+&hdptxphy0 {
+	status = "okay";
+};
+
+&hdptxphy1 {
+	status = "okay";
+};
+
+&i2c0 {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c0m2_xfer>;
+
+	vdd_cpu_big0_s0: regulator@42 {
+		compatible = "rockchip,rk8602";
+		reg = <0x42>;
+		fcs,suspend-voltage-selector = <1>;
+		regulator-name = "vdd_cpu_big0_s0";
+		regulator-always-on;
+		regulator-boot-on;
+		regulator-min-microvolt = <550000>;
+		regulator-max-microvolt = <1050000>;
+		regulator-ramp-delay = <2300>;
+		vin-supply = <&vcc5v0_sys>;
+
+		regulator-state-mem {
+			regulator-off-in-suspend;
+		};
+	};
+
+	vdd_cpu_big1_s0: regulator@43 {
+		compatible = "rockchip,rk8603", "rockchip,rk8602";
+		reg = <0x43>;
+		fcs,suspend-voltage-selector = <1>;
+		regulator-name = "vdd_cpu_big1_s0";
+		regulator-always-on;
+		regulator-boot-on;
+		regulator-min-microvolt = <550000>;
+		regulator-max-microvolt = <1050000>;
+		regulator-ramp-delay = <2300>;
+		vin-supply = <&vcc5v0_sys>;
+
+		regulator-state-mem {
+			regulator-off-in-suspend;
+		};
+	};
+};
+
+&i2c1 {
+	status = "okay";
+	pinctrl-0 = <&i2c1m2_xfer>;
+
+	vdd_npu_s0: regulator@42 {
+		compatible = "rockchip,rk8602";
+		reg = <0x42>;
+		fcs,suspend-voltage-selector = <1>;
+		regulator-name = "vdd_npu_s0";
+		regulator-always-on;
+		regulator-boot-on;
+		regulator-min-microvolt = <550000>;
+		regulator-max-microvolt = <950000>;
+		regulator-ramp-delay = <2300>;
+		vin-supply = <&vcc5v0_sys>;
+
+		regulator-state-mem {
+			regulator-off-in-suspend;
+		};
+	};
+};
+
+&i2c6 {
+	status = "okay";
+
+	hym8563: hym8563@51 {
+		compatible = "haoyu,hym8563";
+		reg = <0x51>;
+		#clock-cells = <0>;
+		clock-frequency = <32768>;
+		clock-output-names = "hym8563";
+		pinctrl-names = "default";
+		pinctrl-0 = <&hym8563_int>;
+		interrupt-parent = <&gpio0>;
+		interrupts = <RK_PB0 IRQ_TYPE_LEVEL_LOW>;
+		wakeup-source;
+	};
+};
+
+&i2c7 {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c7m0_xfer>;
+
+	es8388: audio-codec@11 {
+		compatible = "everest,es8388", "everest,es8328";
+		reg = <0x11>;
+		assigned-clocks = <&cru I2S0_8CH_MCLKOUT>;
+		assigned-clock-rates = <12288000>;
+		clocks = <&cru I2S0_8CH_MCLKOUT>;
+		clock-names = "mclk";
+		#sound-dai-cells = <0>;
+		AVDD-supply = <&avcc_3v3_s0>;
+		DVDD-supply = <&vcc_1v8_s0>;
+		HPVDD-supply = <&avcc_3v3_s0>;
+		PVDD-supply = <&avcc_3v3_s0>;
+	};
+};
+
+&i2s0_8ch {
+	status = "okay";
+	pinctrl-0 = <&i2s0_lrck
+		     &i2s0_sclk
+		     &i2s0_sdi0
+		     &i2s0_sdo0>;
+};
+
+&i2s5_8ch {
+	status = "okay";
+};
+
+&i2s6_8ch {
+	status = "okay";
+};
+
+&i2s7_8ch {
+	status = "okay";
+};
+
+&combphy0_ps {
+	status = "okay";
+};
+
+&combphy1_ps {
+	status = "okay";
+};
+
+&combphy2_psu {
+	status = "okay";
+};
+
+&pinctrl {
+	headphone {
+		hp_det: hp-det {
+			rockchip,pins = <1 RK_PD5 RK_FUNC_GPIO &pcfg_pull_none>;
+		};
+	};
+
+	hym8563 {
+		hym8563_int: hym8563-int {
+			rockchip,pins = <0 RK_PB0 RK_FUNC_GPIO &pcfg_pull_up>;
+		};
+	};
+
+	rtl8111 {
+		rtl8111_isolate: rtl8111-isolate {
+			rockchip,pins = <1 RK_PA4 RK_FUNC_GPIO &pcfg_pull_up>;
+		};
+	};
+
+	usb {
+		vcc5v0_host_en: vcc5v0-host-en {
+			rockchip,pins = <4 RK_PB0 RK_FUNC_GPIO &pcfg_pull_none>;
+		};
+	};
+
+	4g {
+		vcc_4g_en: vcc-4g-en {
+			rockchip,pins = <3 RK_PB4 RK_FUNC_GPIO &pcfg_pull_none>;
+		};
+	};
+
+	wireless-wlan {
+		/* WL_REG_ON 上电脚（出厂 pinctrl 组名同厂商：wifi_poweren_gpio） */
+		wifi_poweren_gpio: wifi-poweren-gpio {
+			rockchip,pins = <0 RK_PC4 RK_FUNC_GPIO &pcfg_pull_up>;
+		};
+	};
+
+	wireless-bluetooth {
+		/* AP6275P 的 BT 三根控制脚（脚位与厂商真件逐字一致） */
+		bt_reg_on: bt-reg-on {
+			rockchip,pins = <0 RK_PC6 RK_FUNC_GPIO &pcfg_pull_none>;
+		};
+		bt_host_wake: bt-host-wake {
+			rockchip,pins = <0 RK_PC5 RK_FUNC_GPIO &pcfg_pull_none>;
+		};
+		bt_wake_host: bt-wake-host {
+			rockchip,pins = <0 RK_PA0 RK_FUNC_GPIO &pcfg_pull_down>;
+		};
+	};
+};
+
+&pcie2x1l0 {
+	/* AP6275P WiFi（P = PCIe）：**本树不启用**（2026-12-04 决定）
+	 *
+	 * 实机取证：WiFi 核上电、PCIe Gen1 x1 链路 up、43752(14e4:449d) 能枚举，
+	 * 但 mainline brcmfmac 在固件握手阶段失败：
+	 *   brcmf_pcie_download_fw_nvram: FW failed to initialize
+	 *   brcmf_pcie_setup: Dongle setup failed
+	 * 这与上游已知问题一致（AP6275P/BCM43752a2 在主线 brcmfmac 上需要特定
+	 * 版本的厂商固件，通用 brcmfmac43752-pcie.bin 过不了握手）。
+	 * GG 仓库那套能正常用，是因为它跑 vendor 6.1 内核 + 厂商固件/驱动栈。
+	 *
+	 * 既然本树不用 WiFi，就整条链路关掉：PCIe 控制器不使能 → 芯片不枚举
+	 * → brcmfmac 不 probe，既没有 wlan0，也不会每次开机刷上述报错。
+	 * PERST# / skip-scan-in-resume 一并留着备查（节点 disabled 时全部无效）。
+	 */
+	reset-gpios = <&gpio1 RK_PB4 GPIO_ACTIVE_HIGH>;
+	rockchip,skip-scan-in-resume;
+	status = "disabled";
+};
+
+&pcie2x1l1 {
+	/* RTL8111 有线网卡（板载第二网口形态，规格书 ETH 口） */
+	reset-gpios = <&gpio4 RK_PA2 GPIO_ACTIVE_HIGH>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&rtl8111_isolate>;
+	status = "okay";
+};
+
+/* 12V 风扇调速通道：pwm3 -> GPIO3_B2（<3 10 0x0b>，pin 10 = RK_PB2，不是 A2）。
+ * 注意：rk3588.dtsi 里 pwm3 默认接的是 pwm3m0（GPIO0_D4），那颗脚在本板没接线，
+ * 必须显式切到 pwm3m1-pins，否则 PWM 打到空脚、风扇不转。厂商同此。
+ */
+&pwm3 {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&pwm3m1_pins>;
+};
+
+&pwm14 {
+	status = "okay";
+};
+
+&rng {
+	status = "okay";
+};
+
+
+
+
+
+
+
+&saradc {
+	status = "okay";
+	vref-supply = <&vcc_1v8_s0>;
+};
+
+&sdhci {
+	bus-width = <8>;
+	no-sdio;
+	no-sd;
+	non-removable;
+	max-frequency = <200000000>;
+	mmc-hs400-1_8v;
+	mmc-hs400-enhanced-strobe;
+	status = "okay";
+};
+
+&sdmmc {
+	max-frequency = <150000000>;
+	no-sdio;
+	no-mmc;
+	bus-width = <4>;
+	cap-mmc-highspeed;
+	cap-sd-highspeed;
+	disable-wp;
+	sd-uhs-sdr104;
+	vmmc-supply = <&vcc_3v3_sd_s0>;
+	vqmmc-supply = <&vccio_sd_s0>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&sdmmc_bus4 &sdmmc_clk &sdmmc_cmd &sdmmc_det>;
+	status = "okay";
+};
+
+&sata0 {
+	status = "okay";
+};
+
+&tsadc {
+	status = "okay";
+};
+
+&u2phy0 {
+	status = "okay";
+};
+
+&u2phy1 {
+	status = "okay";
+};
+
+&u2phy2 {
+	status = "okay";
+};
+
+&u2phy3 {
+	status = "okay";
+};
+
+/* USB2 PHY 的供电：必须挂一路「无 GPIO、常开」的 5V，不能挂 vcc5v0_host。
+ * 原因（2026-12-04 实机取证）：本板 vcc5v0_host 的 gpio 就是面板灯脚
+ * （GPIO4_B0），该节点已 disabled；phy-supply 若仍指向它会永久 -EPROBE_DEFER，
+ * 内核报 `rockchip-usb2phy: failed to create phy`，四个 USB 控制器全部 defer
+ * ⇒ 所有 USB 口失效、插盘不识别（LED 与风扇却正常，极易误判）。
+ * 厂商 rk3588-ztl-a588.dts 的同位写法也是挂常开 5V 轨（vcc5v0-usbcon），
+ * 与指示灯脚无关；本板对应节点为 vcc5v0_usb（无 gpio，always-on）。
+ */
+&u2phy0_otg {
+	status = "okay";
+	phy-supply = <&vcc5v0_usb>;
+};
+
+&u2phy1_otg {
+	status = "okay";
+	phy-supply = <&vcc5v0_usb>;
+};
+
+&u2phy2_host {
+	status = "okay";
+	phy-supply = <&vcc5v0_usb>;
+};
+
+&u2phy3_host {
+	status = "okay";
+	phy-supply = <&vcc5v0_usb>;
+};
+
+&uart0 {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart0m2_xfer>;
+};
+
+/* CAN0（厂商版 &can0 okay，真件 fea50000 okay；默认 pinctrl = can0m0
+ * （GPIO0_C0/C1），与真件 phandle 解析一致。can1/can2 真件 disabled，不开） */
+&can0 {
+	status = "okay";
+};
+
+/* 调试口：官方飞牛链路 console=ttyS2,1500000（无 fiq-debugger 抢占） */
+&uart2 {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart2m0_xfer>;
+};
+
+&uart3 {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart3m1_xfer>;
+};
+
+&uart7 {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart7m1_xfer>;
+};
+
+/* 蓝牙（规格书 "BT5.0，支持 BLE"）：AP6275P 的 BT 核挂 uart8（m1 组，
+ * 占 GPIO3_A2/A3/A4/A5）。
+ * 厂商用 bluetooth-platdata（不在本树），主线等价物是 hci_bcm 的 serdev
+ * 驱动 —— unifreq 6.18 树的 of_match 里有 "brcm,bcm43752-bt"，且
+ * defconfig 已置 BT_HCIUART_BCM=y（隐含 BT_HCIUART_SERDEV）。
+ * 控制脚按厂商真件：BT_REG_ON=GPIO0_C6、HOST_WAKE_BT=GPIO0_C5、
+ * BT_WAKE_HOST=GPIO0_PA0。不开 RTS/CTS（省两根脚，NAS 场景够用）。 */
+&uart8 {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart8m1_xfer>;
+
+	bluetooth {
+		compatible = "brcm,bcm43752-bt";
+		pinctrl-names = "default";
+		pinctrl-0 = <&bt_reg_on &bt_host_wake &bt_wake_host>;
+		shutdown-gpios = <&gpio0 RK_PC6 GPIO_ACTIVE_HIGH>;
+		device-wakeup-gpios = <&gpio0 RK_PC5 GPIO_ACTIVE_HIGH>;
+		interrupts-extended = <&gpio0 RK_PA0 IRQ_TYPE_LEVEL_LOW>;
+		interrupt-names = "host-wakeup";
+		max-speed = <1500000>;
+	};
+};
+
+&uart9 {
+	/* 4G 模组串口：厂商真件 &uart9 disabled（4G 走 mini-PCIe 的 USB，
+	 * 不是 UART），这里跟着关，避免白占 uart9m0 四个脚。4G 座供电
+	 * vcc-3v8-4g 仍保留（插卡即带电，符合规格书 3.8V 要求）。 */
+	status = "disabled";
+};
+
+/* USB：厂商真件 usbdrd3_0(otg) / usbdrd3_1(host) / usbhost3_0(host)。
+ * 规格书要求 1 路 USB OTG（刷机/调试，可切 Host）+ 5 路 Host。 */
+&usbdp_phy0 {
+	rockchip,dp-lane-mux = <2 3>;
+	status = "okay";
+};
+
+&usbdp_phy1 {
+	rockchip,dp-lane-mux = <2 3>;
+	status = "okay";
+};
+
+&usb_host0_xhci {
+	/* fc000000 = usbdrd3_0，厂商真件 dr_mode = "otg"（串口调试/刷机口）。
+	 * 官方 T6 固件同样写 otg（且不带 role-switch，靠 dwc3 的 OTG 状态机），
+	 * 插 U 盘按 Host 走、插主机按 Device 走，两种都成立。 */
+	dr_mode = "otg";
+	status = "okay";
+};
+
+&usb_host1_xhci {
+	dr_mode = "host";
+	status = "okay";
+};
+
+&usb_host2_xhci {
+	status = "okay";
+};
+
+&usb_host0_ehci {
+	status = "okay";
+};
+
+&usb_host0_ohci {
+	status = "okay";
+};
+
+&usb_host1_ehci {
+	status = "okay";
+};
+
+&usb_host1_ohci {
+	status = "okay";
+};
+
+&vop {
+	status = "okay";
+};
+
+&vop_mmu {
+	status = "okay";
+};
+
+&vp0 {
+	vp0_out_hdmi0: endpoint@ROCKCHIP_VOP2_EP_HDMI0 {
+		reg = <ROCKCHIP_VOP2_EP_HDMI0>;
+		remote-endpoint = <&hdmi0_in_vp0>;
+	};
+};
+
+&vp1 {
+	vp1_out_hdmi1: endpoint@ROCKCHIP_VOP2_EP_HDMI1 {
+		reg = <ROCKCHIP_VOP2_EP_HDMI1>;
+		remote-endpoint = <&hdmi1_in_vp1>;
+	};
+};
+
+&vp2 {
+	/* dp0/dp1 走 vp2（出厂如此）；主线 dp 节点无厂商 route/logo 机制，
+	 * 直连即可 */
+};
+
+/* ══════════════════════════════════════════════════════════════════════
+ * 千兆口 1000BASE-T EEE
+ * RTL8211F + stmmac 组合的固有缺陷：PHY 在 LPI 期间停掉 xMII RX 时钟，
+ * 来包时唤醒竞争失败即静默丢包。症状指纹：carrier up、协商 1000M、
+ * 错误计数不涨，但整口收不到包；拔插网线恢复。只关 1000T 的 EEE。
+ * （vendor 版落在 &rgmii_phy 顶层引用，此处并入 mdio0 的 phy@1 定义）
+ * ══════════════════════════════════════════════════════════════════════ */

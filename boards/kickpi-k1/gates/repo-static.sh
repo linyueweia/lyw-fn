@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+#==========================================================================
+# K1 板级静态判据（板级特有部分）—— 由 [gates].repo 声明，tools/verify-all.sh 调用
+#
+# 通用五类（厂商 eMMC 劫持 / PARTUUID / extlinux 残留 / 整链大件 / 固定 /tmp 名）
+# 已收进 common/repo-static.sh，所有板共用一份 —— 这里**不再重写**，
+# 否则就是合并前的老毛病：同一判据 N 份实现，一定有 N-1 份在漂移。
+#
+# 本板只剩四件只有 K1 才有的：
+#   ① EEE 保持官方默认（2026-10-17 改判：EEE 关闭件让千兆口静默丢包）
+#   ② 存量系统在线修复件必须在位、语法正确、且真被装配（查 hooks 的 install 行）
+#   ③ 预编 .ko 的 vermagic 必须是官方基镜像口径（写死 c951 会在基镜像升级后误杀）
+#   ④ 默认路径必须离线可复现（wifi 源码用仓内 tar；git clone 只能是显式传 URL 的回退）
+#==========================================================================
+set -u
+EMMC_UUID="614e0000-0000-4b53-8000-1d28000054a9"
+BD="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$BD/../.." && pwd)"
+FAIL=0
+bad() { echo "  ✗ $*"; FAIL=1; }
+good() { echo "  ✓ $*"; }
+
+echo "== K1 板级静态判据（$BD）=="
+
+# ── ② EEE 保持官方默认（开启）：不得出现关闭件 ────────────────────────────
+# 2026-10-17 改判：EEE 关闭件曾让千兆口静默丢包。只认「真的在装/在 enable」的写法。
+# 只判「真的在装/enable」的行；rootfs.sh 里那段 `for f in …; do rm -f` 是清理 EEE 关件，
+# 属于合规动作，一把 grep 全文会把合规判成违规（第一版就误伤过）。
+if [[ -f "$BD/assets/kickpi-k1-eee-off.sh" || -f "$BD/assets/kickpi-k1-eee-dispatcher" ]] \
+   || awk '/install[^\n]*kickpi-k1-eee-off|ln -s[^\n]*kickpi-k1-eee-off\.service/ && $0 !~ /^[[:space:]]*#/ {found=1} END{exit !found}' \
+          "$BD"/hooks/*.sh 2>/dev/null; then
+    bad "仍存在 EEE 关闭件（kickpi-k1-eee-off / dispatcher）—— 与官方默认不一致"
+else
+    good "无 EEE 关闭件（按官方默认保持开启）"
+fi
+
+# ── ③ 存量系统在线修复件必须在位、语法正确、且**真被注入**（查契约）──────
+FIX="assets/fnos-fix-log-errors.sh"
+# K1 的板级件不走 [[inject]]（它要按 rootfs 里的路径/权限就位），由 hooks/rootfs.sh
+# 的 install -Dm755 装配 ⇒ 判据要同时认「契约注入」和「钩子里 install」两条路。
+if [[ -f "$BD/$FIX" ]] && bash -n "$BD/$FIX" 2>/dev/null \
+   && { python3 "$ROOT/common/board.py" get kickpi-k1 inject 2>/dev/null | grep -q 'fnos-fix-log-errors' \
+        || grep -q 'install -Dm755 .*fnos-fix-log-errors.sh' "$BD/hooks/rootfs.sh"; }; then
+    good "存量系统修复件在位且已由契约注入（$FIX）"
+else
+    bad "存量系统修复件缺失 / 语法错误 / 契约里没注入（$FIX）"
+fi
+
+# ── ④ 预编 .ko 的 vermagic 必须是官方基镜像内核口径 ──────────────────────
+# 旧写法写死 c951-trim —— 基镜像升到 v1.1.0（c1145-trim）后那种断言会误杀。
+if [[ -f "$BD/modules/maxio.ko" ]]; then
+    vm="$(strings "$BD/modules/maxio.ko" | grep -oE 'vermagic=[^"]*' | head -1)"
+    if [[ "$vm" =~ 6\.18\.[0-9]+\.c[0-9]+-trim ]]; then
+        good "modules/maxio.ko vermagic 是官方基镜像口径（$vm）"
+    else
+        bad "modules/maxio.ko vermagic 不是官方基镜像口径：$vm（.ko 一律按基镜像 header 现编）"
+    fi
+fi
+
+# ── ⑤ 已废弃件不得回归 ────────────────────────────────────────────────────
+for f in assets/kickpi-k1-build-modules.sh modules/wifi-src.tar.gz.ORIGIN; do
+    [[ -e "$BD/$f" ]] && bad "已废弃件回归：$f（编译逻辑只用 modules/ota/modules-ensure.sh）"
+done
+for f in "$BD"/hooks/*.sh "$BD/modules/ota/modules-ensure.sh" "$BD/assets/zz-kickpi-k1-modules"; do
+    [[ -f "$f" ]] || continue
+    if awk '/kickpi-k1-build-modules/ && $0 !~ /^[[:space:]]*#/ {found=1} END{exit !found}' "$f"; then
+        bad "${f#$BD/} 里仍在调用已废弃的 kickpi-k1-build-modules.sh"
+    fi
+done
+# 默认路径必须离线：pre-build.sh 要传**仓内 tar**，且 tar 必须在位。
+# （build-modules.sh 里那个 git clone 是「显式传了上游 URL」时的回退分支，
+#   上游基线钉在 commit 上；默认不带 URL 就走 tar，所以这里判的是**默认值**，不是全文禁令。）
+if grep -q 'modules/wifi-src.tar.gz' "$BD/hooks/pre-build.sh" 2>/dev/null \
+   && [[ -f "$BD/modules/wifi-src.tar.gz" ]]; then
+    good "默认路径离线（pre-build.sh → modules/wifi-src.tar.gz）"
+else
+    bad "默认路径不是仓内 wifi 源码包：pre-build.sh 未指向 modules/wifi-src.tar.gz 或该包缺失"
+fi
+[[ $FAIL -eq 0 ]] && good "无废弃件 / 无构建期联网依赖"
+
+echo "------------------------------------------------"
+if [[ $FAIL -eq 0 ]]; then echo "K1 板级静态判据：ALL PASS"; else echo "K1 板级静态判据：FAIL"; fi
+exit $FAIL

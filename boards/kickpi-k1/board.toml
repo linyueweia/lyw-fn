@@ -1,0 +1,65 @@
+#==========================================================================
+# KICKPI K1 V1.2（RK3568B2）官方飞牛 fnOS 板级契约
+#
+# 本板是五块里唯一「树外内核模块」的板：双千兆 Maxio MAE0621A PHY + SWT6621S WiFi/BT
+# 都要在构建期按镜像内核编译，且飞牛 OTA 换内核后必须能自愈重编。
+# 板级逻辑全部在 hooks/（pre-build / payload-post / rootfs），契约只留静态事实。
+# 配方来源：boards/kickpi-k1/docs/PORTING.md + TROUBLESHOOTING.md
+#==========================================================================
+id = "kickpi-k1"
+name = "KICKPI K1（RK3568）"
+soc = "rk3568"
+model_id = "kickpi,k1"
+model_name = "KICKPI K1"
+
+[base]
+label = "KICKPI-K1"
+repo = "linyueweia/fnnas-base-images"
+asset = "fnnas-official-arm64-image_rockchip.img.gz"
+tag = "latest"
+
+[dtb]
+name = "rk3568-kickpi-k1.dtb"
+dts = "dts/rk3568-kickpi-k1.dts"
+
+[kernel]
+repo = "https://github.com/unifreq/linux-6.18.y.git"
+ref = "main"
+
+[payload]
+# 32MiB 全量前缀件：有效的 [17408:] 才是载荷，文件头部是 GPT 区（必须跳过）。
+url = "https://github.com/linyueweia/lyw-kf/raw/7123a384ecc2983bc89c6eaafdd37d631510def3/uboot/k1-ki-first32m.bin"
+sha256 = "dec3a9c02f04e0a99dd86b7b0692ab645a86c8a91ddfc4a0df834f5e07f518cb"   # [17408:] 切片
+sha256_source = "cca4477c8b58ed669a44feda5ebc5dd59b59229c2e55054055e52d9072280e69"
+src_offset = 17408
+offset = 17408
+window = 33554432
+require_magic = ["RKNS@0x8000", "FIT@0x800000"]
+
+[env]
+files = ["fnEnv.txt"]
+unset = ["initrdfile"]
+[env.set]
+extraargs = "cma=256M"        # 官方 R5S 同款口径；改值前先对官方 fnEnv 取证
+
+[assemble]
+remove_extlinux = true
+anchor_fstab = true
+mask = ["nut-monitor", "nut-server", "exim4"]
+must_not_mask = ["pwm-fancontrol", "networking"]
+
+[hooks]
+pre_build = "hooks/pre-build.sh"
+payload_post = "hooks/payload-post.sh"
+rootfs = "hooks/rootfs.sh"
+
+[gates]
+# 网口与媒体两组判据都是转码死机/网口认不出事故的防回归，缺一不可
+dts = ["gates/dts-net.sh", "gates/dts-media.sh"]
+# 媒体簇与官方 R5S 逐节点对标：参照件与例外清单都由契约声明，
+# 由 common/build-dtb.sh 统一跑（不写板级 wrapper —— 合并前就有两份 parity 实现）
+parity = "refs/rk3568-nanopi-r5s-official.dtb"
+parity_allowlist = "dts/r5s-media-allowlist.txt"
+# 板级特有静态判据（EEE 保持官方默认 / 存量修复件真被装 / .ko vermagic / 默认离线）；
+# 通用五类已由 common/repo-static.sh 统一覆盖
+repo = ["gates/repo-static.sh"]

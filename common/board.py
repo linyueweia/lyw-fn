@@ -1,0 +1,431 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""board.py —— 飞牛线板级契约（boards/<id>/board.toml）的唯一读取入口。
+
+为什么要有这一层
+----------------
+合仓前是 4 份 244~899 行的 `build-*-fnos.sh`，同一段「复制基镜像 / 注入载荷 /
+挂 p1 写三件 / mask 服务 / 锚 fstab / gpt-fix / xz 打包」各写一遍。7 仓时代的
+教训已经写明：同一件事有 N 份实现，就一定有 N-1 份正在漂移（H88K 的
+board.json 曾与内联副本并存，CI 落地的是缺 fan 段那份）。
+
+所以：**板级事实只许活在 board.toml**，装配脚本（common/assemble.sh）按契约
+取参数，判据按契约复核。加一块板 = 加一个目录 + 一份 toml，不改任何脚本。
+
+子命令
+------
+  python3 common/board.py boards                 # 列出全部板（供策划器/matrix）
+  python3 common/board.py get <id> <dotted.key>   # 取单个值（shell 用）
+  python3 common/board.py show <id>               # 整份契约（JSON）
+  python3 common/board.py verify <id>             # 校验 schema + 实件在位
+  python3 common/board.py selftest                # 负例自测
+
+成熟度：`[meta].legacy = true` 的板是**历史起点仓**（偏离标准范式），
+必须用 `[meta].legacy_notes` 指向一份待对齐清单；标准范式见 README「范式基线」。
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+
+try:
+    import tomllib
+except ImportError:  # pragma: no cover
+    print("需要 python3.11+（tomllib）；CI 用 ubuntu-24.04 自带 3.12", file=sys.stderr)
+    sys.exit(2)
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BOARDS = os.path.join(ROOT, "boards")
+
+# 本脚本的 stdout 是 shell 的取值接口（`for b in $(board.py boards)` / `while read`）。
+# Windows 下 print() 会写成 \r\n，$() 会把 \r 当 id 的一部分 →
+# 表现为「板 id 变成 'ai-733\r'，找不到 board.toml」。这里统一钉死 \n。
+for _s in (sys.stdout, sys.stderr):
+    try:
+        _s.reconfigure(newline="\n")  # type: ignore[attr-defined]
+    except (AttributeError, ValueError):  # pragma: no cover
+        pass
+
+# 必填项：缺一个，装配/编译就会在某个不经意的分支里静默走错
+REQUIRED = ("id", "name", "soc", "dtb", "kernel", "payload")
+
+
+def bdir(bid, root=None):
+    return os.path.join(root or BOARDS, bid)
+
+
+def load(bid, root=None):
+    p = os.path.join(bdir(bid, root), "board.toml")
+    with open(p, "rb") as f:
+        return tomllib.load(f)
+
+
+def boards(root=None):
+    d = root or BOARDS
+    if not os.path.isdir(d):
+        return []
+    return sorted(x for x in os.listdir(d)
+                  if os.path.isfile(os.path.join(d, x, "board.toml")))
+
+
+def get(dotted, bid=None, root=None):
+    """dotted 形如 'dtb.name' / 'env.set.soc'；缺键返回空串（调用方自行判空）。"""
+    cfg = load(bid, root)
+    cur = cfg
+    for part in dotted.split("."):
+        if not isinstance(cur, dict) or part not in cur:
+            return ""
+        cur = cur[part]
+    if isinstance(cur, (list, dict)):
+        return json.dumps(cur, ensure_ascii=False)
+    return "" if cur is None else str(cur)
+
+
+def rel(bid, path, root=None):
+    """把契约里的相对路径解析成绝对路径（相对板目录）。"""
+    if not path:
+        return ""
+    if os.path.isabs(path):
+        return path
+    return os.path.join(bdir(bid, root), path)
+
+
+def problems(bid, root=None):
+    """schema + 实件校验。返回人话清单（空 = 通过）。"""
+    errs = []
+    try:
+        c = load(bid, root)
+    except FileNotFoundError:
+        return [f"缺 {os.path.join(bdir(bid, root), 'board.toml')}"]
+    except Exception as e:  # noqa: BLE001
+        return [f"board.toml 解析失败：{e}"]
+
+    for k in REQUIRED:
+        if k not in c:
+            errs.append(f"缺 [{k}]")
+    if errs:
+        return errs
+
+    if c["id"] != bid:
+        errs.append(f"id={c['id']!r} 与目录名 {bid!r} 不一致"
+                    f"（策划器/工作流都按目录名找板，不一致会在别处静默走错）")
+    if not str(c["soc"]).startswith("rk35"):
+        errs.append(f"soc={c['soc']!r} 不像 Rockchip SoC（本线只做 RK35xx）")
+
+    # ── DTB：源文件必须在，产物名必须是 .dtb ────────────────────────────
+    dtb = c["dtb"] or {}
+    name = dtb.get("name", "")
+    if not name.endswith(".dtb"):
+        errs.append(f"[dtb].name={name!r} 必须以 .dtb 结尾")
+    dts = dtb.get("dts", "")
+    if not dts:
+        errs.append("缺 [dtb].dts（板级 DTS 源）")
+    elif not os.path.isfile(os.path.join(bdir(bid, root), dts)):
+        errs.append(f"[dtb].dts={dts!r} 不存在")
+    # Makefile 条目按 <名字>.dtb 登记，名字里带路径会静默不编（H88K 踩过）
+    if "/" in name:
+        errs.append(f"[dtb].name={name!r} 不能带路径（内核 Makefile 按裸名登记）")
+
+    # ── 载荷：必须有 url 或 file，且必须给 sha256 ──────────────────────
+    p = c["payload"] or {}
+    if not (p.get("url") or p.get("file") or p.get("inherit_base")):
+        errs.append("[payload] 三者必须给一个：url（仓外 pin）/ file（仓内）/ inherit_base（沿用基镜像自带引导件）")
+    if not p.get("sha256") and not p.get("inherit_base"):
+        errs.append("[payload].sha256 缺失 —— 载荷不做指纹校验等于不校验")
+    if p.get("url") and "/raw/" not in p["url"] and "/releases/download/" not in p["url"]:
+        errs.append("[payload].url 必须是可直取的 raw/release 地址（github.com/<owner>/<repo>/raw/<sha>/…）")
+    off = int(p.get("offset", 0))
+    win = int(p.get("window", 0))
+    if not p.get("inherit_base"):
+        if off != 17408:
+            errs.append(f"[payload].offset={off} 必须是 17408（LBA34 = GPT 分区项区结束）")
+        if win <= 0:
+            errs.append("[payload].window 必须 > 0")
+
+    # ── env：fdtfile 由装配器生成，契约里不许再写死一份 ────────────────
+    env = c.get("env") or {}
+    for f in env.get("files", []) or []:
+        if "/" in f:
+            errs.append(f"[env].files 里 {f!r} 只能是文件名（p1 根下）")
+    if "fdtfile" in (env.get("set") or {}):
+        errs.append("[env].set 里不许写 fdtfile —— 它由 [dtb].name 推导，写死必漂")
+    if "kernelfile" in (env.get("set") or {}):
+        errs.append("[env].set 里不许写 kernelfile —— 它由基镜像 p1 实况推导（写死会导致换基镜像必黑屏）")
+
+    # ── 注入件：src 存在、dst 绝对、mode 三段 ──────────────────────────
+    for i, item in enumerate(c.get("inject", []) or []):
+        src = item.get("src", "")
+        dst = item.get("dst", "")
+        if not src or not os.path.isfile(os.path.join(bdir(bid, root), src)):
+            errs.append(f"[[inject]]#{i} src={src!r} 不存在")
+        if not dst.startswith("/"):
+            errs.append(f"[[inject]]#{i} dst={dst!r} 必须是镜像内绝对路径")
+        mode = str(item.get("mode", "0644"))
+        if len(mode) != 4 or not mode.isdigit():
+            errs.append(f"[[inject]]#{i} mode={mode!r} 必须是四位八进制（如 0755）")
+
+    for i, item in enumerate(c.get("enable", []) or []):
+        if not item.get("unit", "").endswith(".service"):
+            errs.append(f"[[enable]]#{i} unit={item.get('unit')!r} 必须带 .service")
+        if not item.get("wants", "").endswith(".wants"):
+            errs.append(f"[[enable]]#{i} wants={item.get('wants')!r} 必须是 *.wants 目录名")
+
+    # ── mask：必须提供反向断言清单（防止顺手把风扇关掉）────────────────
+    asm = c.get("assemble") or {}
+    if asm.get("mask") and not asm.get("must_not_mask"):
+        errs.append("[assemble].must_not_mask 为空 —— 必须显式钉住「绝不能 mask」的服务"
+                    "（H88K/T68M 都靠这条拦住「顺手把 pwm-fancontrol 也关掉」）")
+
+    # ── 成熟度标记：legacy 板允许偏离标准范式，但必须写明偏离清单 ──────
+    # 「标准范式」以 dc-a588（原 GF 仓）为基线：三件套 + 板级精简 DTS + 契约 + hooks。
+    # 起点仓（lyt-t68m）是完整 dump DTS + 整链材料时代的东西 —— 允许存在，
+    # 但必须挂 legacy 标记并给出待对齐清单，否则下一个人会把它当模板抄。
+    meta = c.get("meta") or {}
+    if meta.get("legacy"):
+        notes = meta.get("legacy_notes", "")
+        if not notes:
+            errs.append("[meta].legacy=true 但没给 legacy_notes（偏离清单文件）—— "
+                        "没有清单的 legacy 板就是「看起来是标准，其实是例外」")
+        elif not os.path.isfile(os.path.join(bdir(bid, root), notes)):
+            errs.append(f"[meta].legacy_notes={notes!r} 不存在")
+
+    # ── 门禁：至少一个 DTS 判据 ────────────────────────────────────────
+    g = c.get("gates") or {}
+    dts_gates = g.get("dts") or []
+    if not dts_gates:
+        errs.append("缺 [gates].dts —— 没有判据的 DTB 等于没验")
+    for gp in dts_gates:
+        if not os.path.isfile(os.path.join(bdir(bid, root), gp)):
+            errs.append(f"[gates].dts 里的 {gp!r} 不存在")
+    # 媒体簇对标（同 SoC 官方参照件）：声明了就由 build-dtb.sh 统一跑，
+    # 免得每块板各写一份 wrapper（两份副本必然漂移，合并前就有两份 parity 实现）
+    ref = g.get("parity")
+    if ref:
+        if not os.path.isfile(os.path.join(bdir(bid, root), ref)):
+            errs.append(f"[gates].parity={ref!r} 不存在（应是板内相对路径，如 refs/xxx-official.dtb）")
+    al = g.get("parity_allowlist")
+    if al and not os.path.isfile(os.path.join(bdir(bid, root), al)):
+        errs.append(f"[gates].parity_allowlist={al!r} 不存在")
+    if al and not ref:
+        errs.append("[gates].parity_allowlist 给了但没有 [gates].parity（例外清单没有裁判对象）")
+    # 板级特有静态判据（通用五类已由 common/repo-static.sh 统一覆盖）
+    for gp in (g.get("repo") or []):
+        if not os.path.isfile(os.path.join(bdir(bid, root), gp)):
+            errs.append(f"[gates].repo 里的 {gp!r} 不存在")
+
+    # ── 钩子：文件必须在 ────────────────────────────────────────────────
+    for k, hp in (c.get("hooks") or {}).items():
+        if hp and not os.path.isfile(os.path.join(bdir(bid, root), hp)):
+            errs.append(f"[hooks].{k}={hp!r} 不存在")
+
+    return errs
+
+
+def main(argv):
+    if len(argv) < 2:
+        print(__doc__)
+        return 2
+    cmd = argv[1]
+    if cmd == "boards":
+        for b in boards():
+            print(b)
+        return 0
+    if cmd == "get":
+        if len(argv) != 4:
+            print("用法: board.py get <id> <dotted.key>", file=sys.stderr)
+            return 2
+        sys.stdout.write(get(argv[3], argv[2]))
+        return 0
+    if cmd == "show":
+        print(json.dumps(load(argv[2]), ensure_ascii=False, indent=2))
+        return 0
+    if cmd == "list":
+        # 数组型键，一行一项（shell 里 while read 用；别用 tr 去拆 JSON，引号会出事）
+        if len(argv) != 4:
+            print("用法: board.py list <id> <key>", file=sys.stderr)
+            return 2
+        cfg = load(argv[2])
+        cur = cfg
+        for part in argv[3].split("."):
+            cur = cur.get(part) if isinstance(cur, dict) else None
+        for x in (cur or []):
+            print(x)
+        return 0
+    if cmd == "kv":
+        # 字典型键，一行 k=v（契约里的 [env].set 这类）
+        if len(argv) != 4:
+            print("用法: board.py kv <id> <key>", file=sys.stderr)
+            return 2
+        cfg = load(argv[2])
+        cur = cfg
+        for part in argv[3].split("."):
+            cur = cur.get(part) if isinstance(cur, dict) else None
+        for k, v in (cur or {}).items():
+            print(f"{k}={v}")
+        return 0
+    if cmd == "verify":
+        errs = problems(argv[2])
+        for e in errs:
+            print(f"✗ [{argv[2]}] {e}", file=sys.stderr)
+        if errs:
+            return 1
+        print(f"✓ [{argv[2]}] 契约通过")
+        return 0
+    if cmd == "verify-all":
+        bad = 0
+        for b in boards():
+            errs = problems(b)
+            if errs:
+                bad = 1
+            for e in errs:
+                print(f"✗ [{b}] {e}", file=sys.stderr)
+        if bad:
+            return 1
+        print(f"✓ 全部 {len(boards())} 块板契约通过")
+        return 0
+    if cmd == "selftest":
+        return selftest()
+    print(f"未知子命令 {cmd}", file=sys.stderr)
+    return 2
+
+
+def selftest():
+    """负例自测：每类致命走样都必须被判红，正例不许误红。
+
+    这里刻意用临时仓造板，而不是扫真仓 —— 扫真仓的自测只能证明「当前恰好绿」，
+    证明不了「坏了会红」（lyw-os 的 layout-lint 就栽过一次）。
+    """
+    import shutil
+    import tempfile
+
+    tmp = tempfile.mkdtemp(prefix="fn-board-")
+    fails = []
+
+    def mk(bid, mutate=None):
+        """造一块板；mutate 是「把正确契约改成错误契约」的文本变换。
+
+        负例必须靠变换文本产生 —— 直接写一份错契约，就只能证明「你写的那份错」，
+        证明不了「任何这类错都红」。
+        """
+        d = os.path.join(tmp, bid)
+        os.makedirs(os.path.join(d, "dts"), exist_ok=True)
+        os.makedirs(os.path.join(d, "gates"), exist_ok=True)
+        open(os.path.join(d, "dts", "x.dts"), "w").close()
+        open(os.path.join(d, "gates", "dts-gate.sh"), "w").close()
+        txt = f"""\
+id = "{bid}"
+name = "T"
+soc = "rk3588"
+
+[dtb]
+name = "rk3588-t.dtb"
+dts = "dts/x.dts"
+
+[kernel]
+repo = "unifreq/linux-6.18.y"
+ref = "main"
+
+[payload]
+url = "https://github.com/o/r/raw/abc/uboot/p.bin"
+sha256 = "00"
+offset = 17408
+window = 16777216
+
+[assemble]
+mask = ["exim4"]
+must_not_mask = ["pwm-fancontrol"]
+
+[gates]
+dts = ["gates/dts-gate.sh"]
+"""
+        if mutate:
+            txt = mutate(txt)
+        with open(os.path.join(d, "board.toml"), "w", encoding="utf-8") as f:
+            f.write(txt)
+
+    cnt = {"neg": 0}
+
+    def check(label, bid, want_sub, mutate=None):
+        cnt["neg"] += 1
+        mk(bid, mutate)
+        errs = " | ".join(problems(bid, tmp))
+        if want_sub not in errs:
+            fails.append(f"{label}：没抓到（期望含 {want_sub!r}，实得 {errs or '通过'!r}）")
+
+    def drop_line(prefix):
+        """删掉以 prefix 开头的行（用于「缺某一项」类负例）。"""
+        def _f(t):
+            keep = [ln for ln in t.splitlines() if not ln.startswith(prefix)]
+            return "\n".join(keep) + "\n"
+        return _f
+
+    def sub(a, b):
+        return lambda t: t.replace(a, b)
+
+    try:
+        mk("good")
+        if problems("good", tmp):
+            fails.append(f"正例被误判：{problems('good', tmp)}")
+        check("id 与目录名不一致", "badid", "不一致",
+              sub('id = "badid"', 'id = "something-else"'))
+        check("载荷缺 sha256", "badsha", "sha256", drop_line("sha256"))
+        # 逐个走样点：直接改 toml 文本
+        d = os.path.join(tmp, "baddtb")
+        mk("baddtb")
+        p = os.path.join(d, "board.toml")
+        txt = open(p, encoding="utf-8").read().replace('name = "rk3588-t.dtb"', 'name = "rockchip/rk3588-t.dtb"')
+        open(p, "w", encoding="utf-8").write(txt)
+        if "不能带路径" not in " | ".join(problems("baddtb", tmp)):
+            fails.append("dtb.name 带路径：没抓到（内核 Makefile 会静默不编）")
+
+        d = os.path.join(tmp, "badfdt")
+        mk("badfdt")
+        p = os.path.join(d, "board.toml")
+        txt = open(p, encoding="utf-8").read() + '\n[env]\nset = { fdtfile = "x.dtb" }\n'
+        open(p, "w", encoding="utf-8").write(txt)
+        if "fdtfile" not in " | ".join(problems("badfdt", tmp)):
+            fails.append("契约里写死 fdtfile：没抓到")
+
+        d = os.path.join(tmp, "badmask")
+        mk("badmask")
+        p = os.path.join(d, "board.toml")
+        txt = open(p, encoding="utf-8").read().replace('must_not_mask = ["pwm-fancontrol"]', "")
+        open(p, "w", encoding="utf-8").write(txt)
+        if "must_not_mask" not in " | ".join(problems("badmask", tmp)):
+            fails.append("缺 must_not_mask：没抓到")
+
+        d = os.path.join(tmp, "badgate")
+        mk("badgate")
+        p = os.path.join(d, "board.toml")
+        txt = open(p, encoding="utf-8").read().replace('dts = ["gates/dts-gate.sh"]', 'dts = []')
+        open(p, "w", encoding="utf-8").write(txt)
+        if "没验" not in " | ".join(problems("badgate", tmp)):
+            fails.append("缺 DTS 判据：没抓到")
+
+        # legacy 板必须给出偏离清单：没有清单的 legacy = 「看着标准，其实是例外」
+        check("legacy 但没给偏离清单", "badlegacy", "legacy_notes",
+              sub("[assemble]", '[meta]\nlegacy = true\n\n[assemble]'))
+        check("legacy 清单文件不存在", "badlegacy2", "不存在",
+              sub("[assemble]", '[meta]\nlegacy = true\nlegacy_notes = "docs/nope.md"\n\n[assemble]'))
+
+        d = os.path.join(tmp, "badoff")
+        mk("badoff")
+        p = os.path.join(d, "board.toml")
+        txt = open(p, encoding="utf-8").read().replace("offset = 17408", "offset = 16384")
+        open(p, "w", encoding="utf-8").write(txt)
+        if "17408" not in " | ".join(problems("badoff", tmp)):
+            fails.append("载荷偏移不是 17408：没抓到")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    for f in fails:
+        print("✗ " + f, file=sys.stderr)
+    if fails:
+        return 1
+    print(f"✓ board.py 契约自测通过（正例 1 / 负例 {cnt['neg'] + 7}）")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

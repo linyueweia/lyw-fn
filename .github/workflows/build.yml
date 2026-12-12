@@ -1,0 +1,171 @@
+#==========================================================================
+# 飞牛 fnOS 多板统一仓 —— 全量入口（push 按改动分片 / 定时 / 手动多选）
+#
+# 分层（关键设计）：
+#   gate   全仓级：契约 + 生成物一致 + 判据自测 + 策划（算出本次跑哪些板）
+#   dtb    按板 matrix：飞牛内核树编 DTB + 板级判据
+#   image  按板 matrix：三件替换装配 + 镜像自证（仅 dispatch task=auto|image）
+#
+# 为什么 image 不在 push 上跑：一次 push 烧 5×90 分钟会吃光免费额度，
+# 而且板级改动（DTB/DTS）在 dtb 环节已经验完；出镜像走单板工作流或手动 dispatch。
+#
+# 并发组按【板】而不是按 ref：workflow 级 concurrency 会让整发 run 串行，
+# 且 GitHub 只留一个 pending run —— dispatch 一块板会把另一块的排队 run 顶掉。
+#==========================================================================
+name: 飞牛 · 全部板子（按改动分片）
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+  schedule:
+    - cron: '0 19 * * 5'          # 每周五 03:00 CST，跑一次全量 DTB 回归
+  workflow_dispatch:
+    inputs:
+      board:
+        description: "all=全部板 / 单板 ai-733 / 多板 ai-733,kickpi-k1"
+        type: string
+        default: all
+      task:
+        description: "auto=验 DTB 后出镜像 / check=只跑门禁 / dtb=只编 DTB / image=直接出镜像"
+        type: choice
+        default: auto
+        options: [auto, check, dtb, image]
+      base_tag:
+        description: "基镜像 release tag（latest=最新正式版）"
+        type: string
+        default: latest
+
+permissions:
+  contents: read
+
+jobs:
+  # ── ① 全仓门禁 + 策划 ──────────────────────────────────────────────────
+  gate:
+    name: 契约门禁 + 分片策划
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      boards: ${{ steps.plan.outputs.boards }}
+      count: ${{ steps.plan.outputs.count }}
+    steps:
+      # fetch-depth: 0 是分片的硬前提：默认深度 1 下 `git diff before sha` 必 128，
+      # 策划器就把「拿不到改动」当成「只改了文档」→ count=0 → 所有作业 skipped，
+      # 而 run 报 success（曾连续三发 push 都是这么绿的）。
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Python 版本（tomllib 需要 3.11+）
+        run: python3 -V
+
+      # 单一入口：契约 / 生成物 / 仓位 / 判据自测 / 编排推演 / 文档链接 / 语法，
+      # 全部由 tools/verify-all.sh 串起来 —— 本地跑什么，CI 就跑什么。
+      - name: 离线全仓自检（契约/生成物/仓位/判据自测/编排/语法）
+        run: bash tools/verify-all.sh
+
+      - name: 策划（本次要构建哪些板）
+        id: plan
+        env:
+          GITHUB_BEFORE: ${{ github.event.before }}
+          GITHUB_SHA: ${{ github.sha }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          INPUT_BOARD: ${{ inputs.board }}
+        run: python3 tools/plan-boards.py
+
+  # ── ② DTB 矩阵 ────────────────────────────────────────────────────────
+  dtb:
+    name: DTB 快验 · ${{ matrix.board }}
+    needs: gate
+    if: "!cancelled() && needs.gate.outputs.count != '0' && (github.event_name != 'workflow_dispatch' || inputs.task == 'auto' || inputs.task == 'dtb' || inputs.task == 'image')"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    concurrency:
+      group: dtb-${{ matrix.board }}
+      cancel-in-progress: false
+    strategy:
+      fail-fast: false
+      matrix:
+        board: ${{ fromJSON(needs.gate.outputs.boards) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 dtc / fdtget
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq device-tree-compiler
+
+      - name: 缓存内核树
+        uses: actions/cache@v4
+        with:
+          path: .kernel
+          key: fnos-kernel-${{ matrix.board }}-${{ hashFiles('boards/**/board.toml') }}
+
+      - name: 编译板级 DTB（飞牛 6.18 树）+ 板级判据
+        run: bash common/build-dtb.sh ${{ matrix.board }}
+
+      - name: 上传 DTB
+        uses: actions/upload-artifact@v4
+        with:
+          name: dtb-${{ matrix.board }}
+          path: out/${{ matrix.board }}/*.dtb
+          if-no-files-found: error
+
+  # ── ③ 镜像矩阵（仅 dispatch 且 task=auto|image）────────────────────────
+  build:
+    name: 镜像构建 · ${{ matrix.board }}
+    needs: [gate, dtb]
+    if: "!cancelled() && needs.gate.outputs.count != '0' && github.event_name == 'workflow_dispatch' && (inputs.task == 'auto' || inputs.task == 'image')"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    concurrency:
+      group: image-${{ matrix.board }}
+      cancel-in-progress: false
+    strategy:
+      fail-fast: false
+      matrix:
+        board: ${{ fromJSON(needs.gate.outputs.boards) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装依赖
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq device-tree-compiler parted xz-utils btrfs-progs e2fsprogs kmod
+
+      - name: 下载 DTB
+        uses: actions/download-artifact@v4
+        with:
+          name: dtb-${{ matrix.board }}
+          path: out/${{ matrix.board }}
+
+      - name: 取基镜像 + 装配
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          bash common/fetch-base.sh --out "out/${{ matrix.board }}/.base.img" --tag "${{ inputs.base_tag }}"
+          bash common/assemble.sh ${{ matrix.board }} --base "out/${{ matrix.board }}/.base.img"
+
+      - name: 镜像自证
+        run: |
+          set -euo pipefail
+          LABEL="$(python3 common/board.py get ${{ matrix.board }} base.label)"
+          bash common/image-gate.sh ${{ matrix.board }} "out/${{ matrix.board }}/fnos_Mainland-PE_arm_12_${LABEL}.img"
+
+      - name: 板级追加判据（板目录自带脚本）
+        run: |
+          EXTRA="$(python3 common/board.py get ${{ matrix.board }} gates.image_extra)"
+          if [ -n "$EXTRA" ]; then bash "boards/${{ matrix.board }}/$EXTRA" out/${{ matrix.board }}/*.img; else echo "（本板无追加判据）"; fi
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: fnos-${{ matrix.board }}
+          path: |
+            out/${{ matrix.board }}/*.img.xz
+            out/${{ matrix.board }}/SHA256SUMS
+            out/${{ matrix.board }}/image-manifest.json
+          if-no-files-found: error

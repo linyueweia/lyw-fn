@@ -1,0 +1,67 @@
+#==========================================================================
+# 新板契约模板 —— 复制到 boards/<id>/board.toml，把事实填成这块板的
+#
+# 三条纪律（都是踩出来的）：
+#  1) 这里只写**静态事实**。有判断的板级逻辑放 boards/<id>/hooks/，别往这塞。
+#  2) fdtfile / kernelfile 不许在这里写死：前者由 [dtb].name 推导，
+#     后者由基镜像 p1 实况推导（写死会导致换基镜像必黑屏）。
+#  3) [assemble].must_not_mask 必须给：没有它，「顺手把风扇服务也关掉」没人拦得住。
+#==========================================================================
+id = "REPLACE-ME"                  # 必须与目录名一致（策划器/工作流都按目录名找）
+name = "厂商 型号（SoC）"
+soc = "rk3588"                     # rk3588 / rk3568
+model_id = "vendor,board"          # 飞牛 board.json 的 model.id，也是 DTS compatible 的口径
+model_name = "Vendor Board Name"
+
+[base]
+label = "VENDOR-MODEL"             # 产物名：fnos_Mainland-PE_arm_12_<label>.img
+repo = "linyueweia/fnnas-base-images"
+asset = "fnnas-official-arm64-image_rockchip.img.gz"
+tag = "latest"
+
+[dtb]
+name = "rk3588-vendor-model.dtb"   # 不许带路径
+dts = "dts/rk3588-vendor-model.dts"
+
+[kernel]
+repo = "https://github.com/unifreq/linux-6.18.y.git"
+ref = "main"                       # 也可写 commit sha
+
+[payload]
+# 大件不进仓：url 指到旧板仓的 raw（带 commit）+ sha256 钉死。
+# 32MiB 全量前缀件（头部是 GPT 区）要 src_offset = 17408 并开 trim。
+url = "https://github.com/linyueweia/<repo>/raw/<commit>/uboot/<payload>.bin"
+sha256 = "REPLACE-ME"
+offset = 17408                     # 只能 17408（LBA34 = 分区项区结束）
+window = 16777216                  # 16MiB 或 33554432
+require_magic = ["RKNS@0x8000", "FIT@0x800000"]
+
+[env]
+files = ["fnEnv.txt"]
+unset = ["initrdfile"]
+[env.set]
+extraargs = "cma=256M"             # 必须先对官方 fnEnv 取证再改
+
+[assemble]
+remove_extlinux = true
+anchor_fstab = true
+mask = ["nut-monitor", "nut-server", "exim4"]
+must_not_mask = ["pwm-fancontrol"]
+
+[board_json]
+file = "assets/board.json"
+model_id = "vendor,board"
+model_name = "Vendor Board Name"
+require = ["fan"]                  # 缺 fan 段 = pwm-fancontrol 每开机 failed
+
+[[inject]]
+src = "assets/<board>-something.sh"
+dst = "/usr/local/sbin/<board>-something.sh"
+mode = "0755"
+
+[[enable]]
+unit = "<board>-something.service"
+wants = "multi-user.target.wants"
+
+[gates]
+dts = ["gates/dts-gate.sh"]

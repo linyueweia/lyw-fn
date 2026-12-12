@@ -1,0 +1,88 @@
+#==========================================================================
+# DC-A588（RK3588，定昌）官方飞牛 fnOS 板级契约
+# 配方来源：boards/dc-a588/docs/DC-A588-fnOS-配方.md（2026-11-30 实机验证）
+#==========================================================================
+id = "dc-a588"
+name = "DC-A588（RK3588）"
+soc = "rk3588"
+model_id = "dcztl,dc-a588"
+model_name = "DCZTL DC-A588"
+
+[base]
+label = "DCZTL-DC-A588"
+repo = "linyueweia/fnnas-base-images"
+asset = "fnnas-official-arm64-image_rockchip.img.gz"
+tag = "latest"
+
+[dtb]
+name = "rk3588-dc-a588.dtb"
+dts = "dts/rk3588-dc-a588.dts"
+
+[kernel]
+repo = "https://github.com/unifreq/linux-6.18.y.git"
+ref = "main"
+
+[payload]
+# 16MiB 窗口：官方 p1 BOOT 从 32MiB 起，留 16MiB 余量已足够且更保守
+url = "https://github.com/linyueweia/GF/raw/c4e2a4f54f83b4b55af005cd12501e744fbd5e39/uboot/dc-a588-first16m.bin"
+sha256 = "253ecc8018119860b6f79e8c0048ba87e61bfab27b1485e0059ed037f5c51b89"
+offset = 17408
+window = 16777216
+require_magic = ["RKNS@0x8000", "FIT@0x800000"]
+
+[env]
+files = ["fnEnv.txt"]
+unset = ["initrdfile"]
+[env.set]
+extraargs = "cma=256M"
+
+[assemble]
+remove_extlinux = true
+anchor_fstab = true
+mask = ["nut-monitor", "nut-server", "exim4"]
+must_not_mask = ["pwm-fancontrol"]
+
+[board_json]
+file = "assets/board.json"
+model_id = "dcztl,dc-a588"
+model_name = "DCZTL DC-A588"
+require = ["led", "fan"]
+led = [{ sysfs = "work", trigger = "heartbeat" }]
+fan = [{ name = "CPU-FAN", tsysfs = "/sys/class/thermal/thermal_zone0/temp", fsysfs = "/sys/devices/platform/pwm-fan/hwmon/hwmon0/pwm1", start_speed = 100, start_temp = 45, max_speed = 255, temp_div = 350 }]
+
+# ── 板级件 ────────────────────────────────────────────────────────────────
+# 无出厂 MAC 的板子：开机派生并写回，否则飞牛面板里两块网口会互相抢身份
+[[inject]]
+src = "assets/dc-a588-set-mac.sh"
+dst = "/usr/local/sbin/dc-a588-set-mac.sh"
+mode = "0755"
+
+[[inject]]
+src = "assets/dc-a588-fix-macs.service"
+dst = "/etc/systemd/system/dc-a588-fix-macs.service"
+mode = "0644"
+
+[[inject]]
+src = "assets/dc-a588-fix-rknn-core.sh"
+dst = "/usr/local/sbin/dc-a588-fix-rknn-core.sh"
+mode = "0755"
+
+[[inject]]
+src = "assets/dc-a588-fix-rknn-core.service"
+dst = "/etc/systemd/system/dc-a588-fix-rknn-core.service"
+mode = "0644"
+
+[[enable]]
+unit = "dc-a588-fix-macs.service"
+wants = "multi-user.target.wants"
+
+[[enable]]
+unit = "dc-a588-fix-rknn-core.service"
+wants = "multi-user.target.wants"
+
+[[enable]]
+unit = "pwm-fancontrol.service"
+wants = "sysinit.target.wants"
+
+[gates]
+dts = ["gates/dts-gate.sh"]
