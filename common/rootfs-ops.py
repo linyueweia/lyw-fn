@@ -88,6 +88,16 @@ def cmd_mask(a) -> int:
             dst = os.path.join(a.root, "etc/systemd/system", canon(u))
             if os.path.islink(dst):
                 os.unlink(dst)
+            elif os.path.exists(dst):
+                # /etc 下的**同名真件**：基镜像自己就放了一份（K1 的 pwm-fancontrol 就是）。
+                # 直接 symlink 会 FileExistsError（run 48957774715 实测），所以先把真件
+                # 挪到 .masked-disabled 备份 —— mask 的语义是"不让它启动"，不是"把原始
+                # unit 弄丢"：以后排查"这服务为什么起不来"还得看得到原件。
+                bak = dst + ".masked-disabled"
+                if os.path.exists(bak):
+                    os.remove(bak)
+                os.replace(dst, bak)
+                print(f"  · {canon(u)} 的 /etc 同名真件已备份为 {os.path.basename(bak)}（mask 覆盖了它）")
             os.symlink("/dev/null", dst)
             masked.append(canon(u))
         else:
@@ -287,6 +297,19 @@ def selftest() -> int:
             rc, out = run(cmd_mask, ns(root=d, mask="pwm-fancontrol", keep="pwm-fancontrol"))
             if rc == 0:
                 fails.append("mask 掉了 must_not_mask 里的服务却通过了（风扇会被关）")
+
+            # mask 必须能吃下「/etc 下已有同名真件」的形态：K1 基镜像自带
+            # /etc/systemd/system/pwm-fancontrol.service，旧实现直接 os.symlink →
+            # FileExistsError（run 48957774715 装配红在这里）。
+            d2 = mkroot("mask-real-file")
+            touch(os.path.join(d2, "etc/systemd/system/pwm-fancontrol.service"), "[Unit]\n")
+            stat["pos"] += 1
+            rc, out = run(cmd_mask, ns(root=d2, mask="pwm-fancontrol", keep=""))
+            p2 = os.path.join(d2, "etc/systemd/system/pwm-fancontrol.service")
+            if rc != 0 or not (os.path.islink(p2) and os.readlink(p2) == "/dev/null"):
+                fails.append(f"mask 遇到 /etc 同名真件会炸（rc={rc}）：{out.strip()[:120]}")
+            elif not os.path.exists(p2 + ".masked-disabled"):
+                fails.append("mask 覆盖真件时没有留备份（原件丢了，以后没法排查）")
         else:
             skipped += 3
 
