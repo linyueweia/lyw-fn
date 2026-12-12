@@ -81,8 +81,15 @@ mode = "0644"
 unit = "lyt-t68m-watchdog.service"
 wants = "multi-user.target.wants"
 
+# ── 框架要求：每块板对 board_json / rknn 必须显式表态 ─────────────────────
+[board_json]
+omit_reason = "旧仓 xck-nas 无 board.json；本板待补（见 docs/待对齐.md 的 S8 项）"
+
+[rknn]
+omit_reason = "RK3568 单核 NPU，钉核无对象（同 K1 口径）"
+
 [gates]
-dts = ["gates/verify-t68m-media-dts.sh"]
+dts = ["gates/dts-gate.sh"]
 # 通用静态材料判据（eMMC 劫持/extlinux 残留/整链大件/固定 /tmp）由 common/repo-static.sh
 # 统一覆盖；本板没有额外的板级静态判据
 # 与官方 R5S 同 SoC 参照件对标（T68M 无例外：媒体簇必须逐节点一致）

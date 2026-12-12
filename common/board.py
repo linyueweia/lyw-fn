@@ -226,11 +226,32 @@ def problems(bid, root=None):
         elif not os.path.isfile(os.path.join(bdir(bid, root), notes)):
             errs.append(f"[meta].legacy_notes={notes!r} 不存在")
 
+    # ── board.json：同样必须显式表态（有 files → 在位；没有 → 写理由）────────
+    # 注意用 is None 判断段是否存在：`[board_json]` 里只剩注释时 tomllib 给的是 {}，
+    # 而 {} 是假值 —— `or {}` 会把「写了段但没表态」误判成「没写段」，两条错误混成一条。
+    bjsec = c.get("board_json")
+    if bjsec is None:
+        errs.append("缺 [board_json] —— 每块板都要表态：给 file，或不适用就写 omit_reason")
+    else:
+        bjf = bjsec.get("file")
+        if bjf:
+            if not os.path.isfile(os.path.join(bdir(bid, root), bjf)):
+                errs.append(f"[board_json].file={bjf!r} 不在仓内")
+        elif not bjsec.get("omit_reason"):
+            errs.append("[board_json] 既没给 file 也没给 omit_reason —— 必须显式表态"
+                        "（不适用就写理由，别沉默）")
+
     # ── NPU 钉核：板级差异只有一个字段，且必须与 DTB 形态一致（另由 rknn gate 复核）──
-    rk = c.get("rknn") or {}
-    if rk:
+    # 框架要求显式表态（2026-12-12）：有 → core_mask；没有 → omit_reason。
+    # 沉默 = 跳过，跳过 ≠ 通过 —— 五块板里三块有钉核、两块没有，读者无从分辨
+    # 「不需要」与「忘了写」。
+    rk = c.get("rknn")
+    if rk is not None:
         mask = rk.get("core_mask", "")
-        if mask not in ("all", "core0"):
+        if not mask and not rk.get("omit_reason"):
+            errs.append("[rknn] 既没给 core_mask 也没给 omit_reason —— 必须显式表态"
+                        "（不适用就写理由，别沉默）")
+        if mask and mask not in ("all", "core0"):
             errs.append(f"[rknn].core_mask={mask!r} 只接受 'all'（三核聚合）或 'core0'（仅 core0）")
         bj = (c.get("board_json") or {}).get("npu") or []
         if mask and not bj:
@@ -391,6 +412,9 @@ dts = "dts/x.dts"
 repo = "unifreq/linux-6.18.y"
 ref = "main"
 
+[board_json]
+omit_reason = "自测夹具：本板不适用 LED/风扇配置"
+
 [payload]
 url = "https://github.com/o/r/raw/abc/uboot/p.bin"
 sha256 = "00"
@@ -484,6 +508,14 @@ dts = ["gates/dts-gate.sh"]
         check("file 指向空文件", "emptyfile", "空文件",
               sub('url = "https://github.com/o/r/raw/abc/uboot/p.bin"',
                   'file = "uboot/empty.bin"'))
+
+        # ── 框架要求：board_json / rknn 必须显式表态（沉默不算「不适用」）──────────
+        check("缺 [board_json] 段", "nobj", "缺 [board_json]",
+              sub('[board_json]\nomit_reason = "自测夹具：本板不适用 LED/风扇配置"\n\n', ""))
+        check("board_json 既无 file 也无理由", "bjempty", "[board_json] 既没给 file",
+              sub('omit_reason = "自测夹具：本板不适用 LED/风扇配置"', '# （删掉表态，看判据红不红）'))
+        check("rknn 既无 core_mask 也无理由", "rkempty", "[rknn] 既没给 core_mask",
+              sub("[assemble]", '[rknn]\n\n[assemble]'))
 
         # legacy 板必须给出偏离清单：没有清单的 legacy = 「看着标准，其实是例外」
         check("legacy 但没给偏离清单", "badlegacy", "legacy_notes",

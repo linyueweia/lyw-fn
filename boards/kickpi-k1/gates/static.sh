@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #==========================================================================
-# K1 板级静态判据（板级特有部分）—— 由 [gates].repo 声明，tools/verify-all.sh 调用
+# K1 板级静态判据（板级特有部分）—— 由 [gates].repo 声明（标准名 gates/static.sh），tools/verify-all.sh 调用
 #
 # 通用五类（厂商 eMMC 劫持 / PARTUUID / extlinux 残留 / 整链大件 / 固定 /tmp 名）
 # 已收进 common/repo-static.sh，所有板共用一份 —— 这里**不再重写**，

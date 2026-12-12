@@ -53,7 +53,7 @@
 
 | 文件 | 拦什么 | 挂在哪 |
 |---|---|---|
-| `gates/repo-static.sh` | 仓库静态门禁总入口：eMMC 劫持路径 / EEE 关闭件回归 / DTB 与 dts 一致 / 媒体簇对标 R5S / 媒体层 / 网口 DT / 废弃件回归 / 构建期联网 / 文档可执行位 | CI 第 11 步 |
+| `gates/static.sh` | 仓库静态门禁总入口：eMMC 劫持路径 / EEE 关闭件回归 / DTB 与 dts 一致 / 媒体簇对标 R5S / 媒体层 / 网口 DT / 废弃件回归 / 构建期联网 / 文档可执行位 | CI 第 11 步 |
 | 契约 `[gates].parity`（`common/build-dtb.sh`） | 媒体簇（GPU/NPU/VPU/RGA/JPEGD/IEP/mpp-srv/IOMMU/OPP）与官方 R5S 逐节点逐属性对标；phandle 引用解析成目标节点名 | 静态门禁 + 「只编 DTB」流水线 |
 | `gates/dts-net.sh` | 网口 DT 五层坑（复位单持有 / clock parents / PHY 与 queue0 干净 / 无 realtek / 四延迟） | 静态门禁 + 六环 |
 | `gates/dts-media.sh` | 转码死机防回归（IOMMU 串形态 / vepu 命名 / rkvdec 锁频与去 OPP / 媒体单元齐全） | 静态门禁 + 「只编 DTB」 |

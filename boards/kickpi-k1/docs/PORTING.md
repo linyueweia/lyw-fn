@@ -13,11 +13,11 @@
    对照物只认官方三镜像（Debian11 / Ubuntu20.04 / Android13.0，桌面上）——Armbian 非官方仅参考。
 2. **DT**：以官方 6.1 SDK `rk3568-kickpi-eth-gmac0/1.dtsi` + 官方 5.10 DTB + 实机 dump 三方对照出
    `dts/rk3568-kickpi-k1.dts`（本仓库已维护成手改成品）。改 dts 必须同步重编 dist（§3 网口判据、
-   `gates/repo-static.sh` 会拦）。
+   `gates/static.sh` 会拦）。
 3. **u-boot**：**不要自编**。恒用基镜像自带（v1.23 与本板 eMMC 原厂同哈希；自建 v1.26 SPL 阶段即断）。
 4. **装配**：`build-k1-fnos.sh`（基镜像 + DTB + 模块 + 固件），引导走官方 boot.scr `part uuid`。
 5. **板级模块**：maxio（网口 PHY，硬依赖）按基镜像 header 现编 + 三层自愈；WiFi 用官方内核自带三件套。
-6. **门禁**：本地跑 `gates/repo-static.sh`（内含 `verify-k1-net-dts.sh` 网口门禁 +
+6. **门禁**：本地跑 `gates/static.sh`（内含 `verify-k1-net-dts.sh` 网口门禁 +
    `verify-k1-media-dts.sh` 媒体门禁）再推；CI 全绿才算完。
 7. **验收**：§9 清单逐项打勾（含在线更新自愈实测）。
 
@@ -163,7 +163,7 @@
   **现决定不再关闭 EEE**：脚本与单元已从仓库与镜像中删除，存量系统由 `fnos-fix-log-errors.sh` 清理。
   改判依据见 TROUBLESHOOTING §6b 顶部的横幅（EEE 关闭态下掉线照样发生；每次掉线都对应对端重启）。
 - **门禁**：改为反向断言 —— 构建脚本里不得出现 `install …/kickpi-k1-eee-off.sh`、
-  `ln -sf ../kickpi-k1-eee-off.service`；`gates/repo-static.sh` 同步反向。
+  `ln -sf ../kickpi-k1-eee-off.service`；`gates/static.sh` 同步反向。
 - ⚠ **历史翻案**：lyw-OS 线曾把关 EEE 当废案删除并在 CI 断言"残件必须不存在"
   （理由：当时丢包的病根是 RGMII 时序，时序修好后误判 EEE 无罪）。本实机证据推翻该决定，
   两仓已同步重装修复件并翻转断言——勿再按"官方默认不动 EEE"回退。
@@ -246,7 +246,7 @@
 
 | 门禁 | 拦什么 | 工具 |
 |---|---|---|
-| eMMC 劫持 / 厂商 PARTUUID | root 指错分区、写挂厂商系统 | `gates/repo-static.sh` |
+| eMMC 劫持 / 厂商 PARTUUID | root 指错分区、写挂厂商系统 | `gates/static.sh` |
 | dist DTB ↔ dts 源逐字节一致 | 改 dts 忘重编（`dtc -f -Wno-pci_device_reg -Wno-unit_address_vs_reg -I dts -O dtb`） | 同上 |
 | 网口 DT 门禁 | §3 判据任何一条回归 | `gates/dts-net.sh` |
 | FIT 哈希自洽 | 改 FIT 不重签 → SPL 拒载 | `gates/fit-resign.py`（构建 2c + verify 双卡） |
@@ -256,7 +256,7 @@
 | 媒体簇对标官方 R5S | 节点名/中断名/OPP 表/IOMMU 与官方件漂移（例外须登记） | 契约 `[gates].parity`（`common/build-dtb.sh` 统一跑） |
 | 媒体层防回归 | 转码死机那套（IOMMU 孤串 / vepu 死名 / OPP 挂解码核） | `gates/dts-media.sh` |
 | CMA = 256M / kernelfile 形态 | 引导参数漂移、"刷进去必黑" | `build-k1-fnos.sh` 硬门禁 + `verify-fnos-bootchain.sh` 产物断言 |
-| 文档与脚本可执行位 | 文档写 `./脚本.sh` 而文件是 644（照文档跑就 Permission denied） | `gates/repo-static.sh` |
+| 文档与脚本可执行位 | 文档写 `./脚本.sh` 而文件是 644（照文档跑就 Permission denied） | `gates/static.sh` |
 | 行尾 | CRLF 入库炸 bash | `.gitattributes eol=lf`（API 推 blob 必须强制 LF） |
 
 **工程约定（吃过亏的）**：
@@ -310,7 +310,7 @@ python3 tools/r5s-media-parity.py <本机 /boot/dtb 反解件>  # 期望"媒体�
   `common/build-dtb.sh` 在飞牛内核树里编出）、`dts/r5s-media-allowlist.txt`
   （R5S 官方件媒体节点白名单）、`refs/rk3568-nanopi-r5s-official.dtb`（参照件）
 - 门禁：`[gates].dts` = `gates/dts-net.sh`、`gates/dts-media.sh`；
-  `gates/dtb-soc-consistency.py`、`gates/repo-static.sh`；
+  `gates/dtb-soc-consistency.py`、`gates/static.sh`；
   载荷/Boot 链：`gates/patch-uboot-boot-targets.py`、`gates/fit-resign.py`
 - 模块自愈（唯一一套）：`modules/ota/modules-ensure.sh`（编译）、
   `assets/zz-kickpi-k1-modules`（postinst 触发）、`assets/kickpi-k1-load-modules`（加载）

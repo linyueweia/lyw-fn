@@ -222,7 +222,7 @@ cat /sys/class/devfreq/fdab0000.npu/cur_freq   # NPU 当前频率（应 ≈900MH
 **改动**：`dts/rk3568-lyt-t68m.dts` 删 `operating-points-v2 = <0x105>`（rkvdec）与 `<0x104>`（rkvenc）；
 `dist/` 与 `uboot/`（镜像实际烧入）两份预编译 DTB 同步（76555→76523 B，新旧反解 diff 恰好只少这 2 行）。
 
-**门禁**：新增 `gates/verify-t68m-media-dts.sh`（MEDIA-DTS GATE(T68M)）——断言 OPP=7 基线、IOMMU 形态、
+**门禁**：新增 `gates/dts-gate.sh`（MEDIA-DTS GATE(T68M)）——断言 OPP=7 基线、IOMMU 形态、
 vepu 官方名、rkvdec 锁频、媒体单元齐全、EEE 官方默认、NPU iommu 串；接入 **build-dtb.yml**（现编产物 +
 dist + uboot 三份全验，堵住 uboot 拷贝陈旧没人管的洞）与 **build-fnos-t68m.yml**（uboot 拷贝＝镜像
 实际烧入件，依赖补 `device-tree-compiler`）。负例实测：修复前的 DTB 精确报 3 处 FAIL（rc=1）、
@@ -241,7 +241,7 @@ dist + uboot 三份全验，堵住 uboot 拷贝陈旧没人管的洞）与 **bui
 
 | commit | 内容 |
 |--------|------|
-| （本次） | **fix**: 媒体层对齐官方 —— rkvdec/rkvenc 去 OPP 链接（官方 OPP 基线=7，多的正是这两个）；新增 `gates/verify-t68m-media-dts.sh` 媒体门禁并接入 build-dtb 与 fnOS 两个 workflow（含 uboot 拷贝防陈旧）；dist+uboot 两份预编译 DTB 现编同步（76555→76523 B） |
+| （本次） | **fix**: 媒体层对齐官方 —— rkvdec/rkvenc 去 OPP 链接（官方 OPP 基线=7，多的正是这两个）；新增 `gates/dts-gate.sh` 媒体门禁并接入 build-dtb 与 fnOS 两个 workflow（含 uboot 拷贝防陈旧）；dist+uboot 两份预编译 DTB 现编同步（76555→76523 B） |
 | （本次） | **docs**: README 补充 NPU 启用流程（系统 ≥ 1.2.0604 + 安装 `trim.ai-runtime-rk3568`「飞牛AI引擎(RK356x)」+ 相册开启 AI 硬件加速；固件侧无需 NPU 特改） |
 | （本次） | **feat**: DTB 基底切换至飞牛 6.18 原生 NanoPi R5S 骨架（460 节点三方归属全对齐，仅 phandle 编号重排；剔除 R5S 板载 gpio-leds，保留 T68M leds/sdio-pwrseq/minipcie regulator） |
 | `5a2ceb9` | **fix**: NPU `iommu@fde4b000` compatible 恢复双值（对齐骨架，兼容主线+SDK 血统） |

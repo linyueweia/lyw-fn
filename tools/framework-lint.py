@@ -1,0 +1,339 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""framework-lint.py —— 「标准板骨架」判据
+
+这个仓的目的不是"把五块板合到一起"，而是**把飞牛适配固化成一副骨架**：
+以后来一块新板，照骨架填事实表就能出固件，不需要读别人的板目录去猜该写什么。
+所以判据要判的不是"某块板能不能编"，而是**每块板长得是不是同一副样子**。
+
+  飞牛线 = 官方基镜像 + 三件替换（与 iNextOS 整机构建是两条线，只共享板级事实）：
+    ① u-boot 载荷  [17408, window)       —— 板级引导件，不碰母本 GPT
+    ② 板级 DTB     p1 /dtb/rockchip/…    —— unifreq/linux-6.18.y 编出来的
+    ③ 引导 env     p1 fnEnv.txt(±armbianEnv)
+  rootfs / 内核 / 包源 / OTA 通道全部保持官方 —— 改 rootfs 等于造一个不能 OTA 的发行版。
+
+骨架规则（六条，机器可判）：
+  ① 目录骨架：每块板必须有 dts/ assets/ refs/ gates/ uboot/ docs/
+  ② 入口固定：DTB 判据入口只能是 `gates/dts-gate.sh`（板内再拆 `dts-*.sh` 是自由，
+     但契约 `[gates].dts` 只出现这一个名字 —— 否则新板照抄时不知道该抄哪个）
+  ③ 说明在位：`docs/README.md`（板级索引）、`uboot/README.md` + `uboot/SHA256SUMS`
+  ④ 事实表齐备：`board.toml` 的必填字段全在（缺一项就是"这块板跟别的板不一样"）
+  ⑤ 内核口径：`[kernel].repo` 必须是飞牛树 unifreq/linux-6.18.y
+     （与 iNextOS 的 linux-rk35xx-vendor 6.1 分属两条线，同一块板的 iommu compatible
+      在两棵树里都不叫同一个名字 —— 互抄必翻车）
+  ⑥ 载荷位置：`[payload].file` 必须在 `uboot/` 下，且 `sha256_source` 必须给
+     （源件指纹是"件被换过"这条判据的唯一依据；没有 src_offset 时它就等于 sha256，
+     也要写出来 —— 沉默不是口径一致）
+
+明确**不判**的东西（否则就是拿判据替代思考）：
+  · 板内静态判据的内容、hooks 里写什么 —— 那是板级自由，判据只管"槽位在不在"
+  · `[meta].legacy` 板（T68M 是起点仓）允许有未达标项，但必须挂 `legacy_notes` 清单，
+    由 `common/board.py verify` 强制 —— 本判据对 legacy 板只提"提示"，不提红。
+
+用法：
+  python3 tools/framework-lint.py             # 判全仓
+  python3 tools/framework-lint.py --selftest  # 判据自测（假仓 8 例）
+  python3 tools/framework-lint.py --matrix    # 打印五板达标矩阵（贴进文档用）
+"""
+from __future__ import annotations
+
+import io
+import os
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "common"))
+import board as B  # noqa: E402
+
+REQ_DIRS = ("dts", "assets", "refs", "gates", "uboot", "docs")
+FN_KERNEL = "unifreq/linux-6.18.y"
+# 必填字段（值是 dotted path；None 表示"必须显式表态"由 board.py 管）
+REQ_KEYS = (
+    "id", "name", "soc", "model_id", "model_name",
+    "kernel.repo", "kernel.ref",
+    "dtb.name", "dtb.dts",
+    "payload.file", "payload.sha256", "payload.sha256_source",
+    "payload.offset", "payload.window", "payload.require_magic",
+    "base.repo", "base.tag", "base.asset", "base.label",
+    "env.files", "env.set.soc", "env.set.extraargs", "env.unset",
+    "assemble.mask", "assemble.must_not_mask",
+    "assemble.remove_extlinux", "assemble.anchor_fstab",
+    "gates.dts",
+)
+
+
+def dig(c, dotted):
+    cur = c
+    for p in dotted.split("."):
+        if not isinstance(cur, dict) or p not in cur:
+            return None
+        cur = cur[p]
+    return cur
+
+
+def check_board(bid, root=ROOT, boards_dir=None):
+    """返回 (errs, notes)。errs 里带 board id 前缀。"""
+    bd = os.path.join(boards_dir or os.path.join(root, "boards"), bid)
+    errs, notes = [], []
+    try:
+        c = B.load(bid, boards_dir or os.path.join(root, "boards"))
+    except Exception as e:                      # noqa: BLE001
+        return ["[%s] board.toml 读不出来：%s" % (bid, e)], notes
+    legacy = bool((c.get("meta") or {}).get("legacy"))
+
+    # ① 目录骨架
+    for d in REQ_DIRS:
+        if not os.path.isdir(os.path.join(bd, d)):
+            errs.append("[%s] 缺目录 %s/ —— 骨架七件套之一" % (bid, d))
+
+    # ② 入口固定
+    gd = dig(c, "gates.dts") or []
+    if gd != ["gates/dts-gate.sh"]:
+        errs.append("[%s] [gates].dts=%r —— 标准槽位只能是 [\"gates/dts-gate.sh\"]"
+                    "（板内拆多少支 dts-*.sh 是自由，入口只能一个）" % (bid, gd))
+    if not os.path.isfile(os.path.join(bd, "gates", "dts-gate.sh")):
+        errs.append("[%s] 缺 gates/dts-gate.sh" % bid)
+
+    # ③ 说明在位
+    for rel in ("docs/README.md", "uboot/README.md", "uboot/SHA256SUMS"):
+        if not os.path.isfile(os.path.join(bd, rel)):
+            errs.append("[%s] 缺 %s" % (bid, rel))
+
+    # ④ 事实表齐备
+    miss = [k for k in REQ_KEYS if dig(c, k) in (None, "", [])]
+    for k in miss:
+        errs.append("[%s] 契约缺字段 [%s]" % (bid, k))
+
+    # ⑤ 内核口径
+    kre = dig(c, "kernel.repo") or ""
+    if kre and FN_KERNEL not in kre:
+        errs.append("[%s] [kernel].repo=%r 不是飞牛树 %s —— 飞牛线与 iNextOS 线不共享内核"
+                    % (bid, kre, FN_KERNEL))
+
+    # ⑥ 载荷位置
+    pf = dig(c, "payload.file") or ""
+    if pf and not pf.startswith("uboot/"):
+        errs.append("[%s] [payload].file=%r 必须在 uboot/ 下（五板同一位置）" % (bid, pf))
+
+    # 名字自洽：dtb.name 的基名 == dts 文件名基名（两块真理源必须同名，否则编出来的
+    # DTB 名与 env 的 fdtfile 对不上，而 p1 里两个文件都存在 —— 起不来时才看得出来）
+    dn = dig(c, "dtb.name") or ""
+    ds = dig(c, "dtb.dts") or ""
+    if dn and ds:
+        if os.path.splitext(os.path.basename(ds))[0] != os.path.splitext(os.path.basename(dn))[0]:
+            errs.append("[%s] dtb.name=%r 与 dts=%r 基名不一致" % (bid, dn, ds))
+
+    # 板名 == 目录名（contract-gate 也查一遍，这里保证框架自足）
+    if dig(c, "id") and dig(c, "id") != bid:
+        errs.append("[%s] id=%r 与目录名不一致" % (bid, dig(c, "id")))
+
+    if legacy:
+        notes.append("[%s] legacy 板（起点仓）：骨架缺口按 %s 的清单处理，不计入硬红"
+                     % (bid, (c.get("meta") or {}).get("legacy_notes") or "legacy_notes"))
+    return errs, notes
+
+
+def boards_of(root=ROOT):
+    d = os.path.join(root, "boards")
+    if not os.path.isdir(d):
+        return []
+    return sorted(x for x in os.listdir(d) if os.path.isfile(os.path.join(d, x, "board.toml")))
+
+
+def evaluate(root=ROOT):
+    """返回 (hard_errs, soft_errs, notes)。legacy 板的缺口记 soft。"""
+    hard, soft, notes = [], [], []
+    for b in boards_of(root):
+        try:
+            c = B.load(b, os.path.join(root, "boards"))
+        except Exception:                        # noqa: BLE001
+            hard.append("[%s] board.toml 读不出来" % b)
+            continue
+        legacy = bool((c.get("meta") or {}).get("legacy"))
+        e, n = check_board(b, root)
+        notes += n
+        (soft if legacy else hard).extend(e)
+    return hard, soft, notes
+
+
+def matrix(root=ROOT):
+    cols = ("目录", "dts入口", "说明件", "字段", "内核", "载荷")
+    rows = []
+    for b in boards_of(root):
+        c = B.load(b, os.path.join(root, "boards"))
+        bd = os.path.join(root, "boards", b)
+        ok = [
+            all(os.path.isdir(os.path.join(bd, d)) for d in REQ_DIRS),
+            (dig(c, "gates.dts") == ["gates/dts-gate.sh"]
+             and os.path.isfile(os.path.join(bd, "gates", "dts-gate.sh"))),
+            all(os.path.isfile(os.path.join(bd, r))
+                for r in ("docs/README.md", "uboot/README.md", "uboot/SHA256SUMS")),
+            all(dig(c, k) not in (None, "", []) for k in REQ_KEYS),
+            FN_KERNEL in (dig(c, "kernel.repo") or ""),
+            (dig(c, "payload.file") or "").startswith("uboot/") and bool(dig(c, "payload.sha256_source")),
+        ]
+        rows.append((b, bool((c.get("meta") or {}).get("legacy")), ok))
+    w = max(len(r[0]) for r in rows) if rows else 4
+    print("板".ljust(w), " ".join(c.rjust(6) for c in cols), "  成熟度")
+    for b, legacy, ok in rows:
+        print(b.ljust(w), " ".join(("  ✓   " if x else "  ✗   ") for x in ok),
+              "  legacy" if legacy else "  标准")
+    return fails_of_matrix(rows)
+
+
+def fails_of_matrix(rows):
+    return sum(1 for _, legacy, ok in rows if not legacy and not all(ok))
+
+
+def selftest():
+    import shutil
+    import tempfile
+
+    fails = []
+
+    STUB = """\
+id = "{bid}"
+name = "T"
+soc = "rk3588"
+model_id = "M"
+model_name = "M"
+
+[kernel]
+repo = "https://github.com/unifreq/linux-6.18.y.git"
+ref = "main"
+
+[board_json]
+omit_reason = "自测"
+
+[rknn]
+omit_reason = "自测"
+
+[dtb]
+name = "rk3588-t.dtb"
+dts = "dts/rk3588-t.dts"
+
+[payload]
+file = "uboot/p.bin"
+sha256 = "00"
+sha256_source = "00"
+offset = 17408
+window = 16777216
+require_magic = ["RKNS@0x8000"]
+
+[base]
+repo = "linyueweia/fnnas-base-images"
+tag = "v1.0.0"
+asset = "x.img.gz"
+label = "X"
+
+[env]
+files = ["fnEnv.txt"]
+unset = ["initrdfile"]
+[env.set]
+soc = "rk3588"
+extraargs = "cma=256M"
+
+[assemble]
+remove_extlinux = true
+anchor_fstab = true
+mask = ["exim4"]
+must_not_mask = ["pwm-fancontrol"]
+
+[gates]
+dts = ["gates/dts-gate.sh"]
+"""
+
+    def mk(root, bid, body=None, dirs=REQ_DIRS, files=None):
+        bd = os.path.join(root, "boards", bid)
+        for d in dirs:
+            os.makedirs(os.path.join(bd, d), exist_ok=True)
+        for rel in (files if files is not None else
+                    ("gates/dts-gate.sh", "docs/README.md", "uboot/README.md", "uboot/SHA256SUMS")):
+            p = os.path.join(bd, rel)
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            io.open(p, "w", encoding="utf-8").write("")
+        io.open(os.path.join(bd, "board.toml"), "w", encoding="utf-8", newline="\n").write(
+            body if body is not None else STUB.replace("{bid}", bid))
+        return bd
+
+    def run(root, bid):
+        e, _ = check_board(bid, root)
+        return " | ".join(e)
+
+    t = tempfile.mkdtemp(prefix="fwl-")
+    try:
+        mk(t, "good")
+        if run(t, "good"):
+            fails.append("正例（完整骨架）被误判：%s" % run(t, "good"))
+
+        def bad(tag, mutate, want):
+            d = tempfile.mkdtemp(prefix="fwl-%s-" % tag, dir=t)
+            shutil.rmtree(d)
+            mk(t, tag)
+            p = os.path.join(t, "boards", tag, "board.toml")
+            s = io.open(p, encoding="utf-8").read()
+            io.open(p, "w", encoding="utf-8", newline="\n").write(mutate(s))
+            got = run(t, tag)
+            if want not in got:
+                fails.append("%s：没抓到（期望含 %r，实得 %r）" % (tag, want, got or "通过"))
+
+        bad("baddtsg", lambda s: s.replace('dts = ["gates/dts-gate.sh"]', 'dts = ["gates/a.sh"]'),
+            "标准槽位只能是")
+        bad("badker", lambda s: s.replace("unifreq/linux-6.18.y", "linux-rk35xx-vendor"),
+            "不是飞牛树")
+        bad("nodtbname", lambda s: s.replace('name = "rk3588-t.dtb"\n', ""), "契约缺字段 [dtb.name]")
+        bad("badpayload", lambda s: s.replace('file = "uboot/p.bin"', 'file = "assets/p.bin"'),
+            "必须在 uboot/ 下")
+        bad("nosrc", lambda s: s.replace('sha256_source = "00"\n', ""), "契约缺字段 [payload.sha256_source]")
+        bad("mismatch", lambda s: s.replace('dts = "dts/rk3588-t.dts"', 'dts = "dts/other.dts"'),
+            "基名不一致")
+
+        # 目录骨架：删掉 refs/ 必须红
+        d = tempfile.mkdtemp(prefix="fwl-nodir-", dir=t)
+        mk(t, "nodir2")
+        shutil.rmtree(os.path.join(t, "boards", "nodir2", "refs"))
+        got = run(t, "nodir2")
+        if "缺目录 refs/" not in got:
+            fails.append("缺 refs/ 目录：没抓到（实得 %r）" % (got or "通过"))
+
+        # legacy 板：同样的缺口只记 soft，不进 hard
+        mk(t, "legacy1", body=STUB.replace("{bid}", "legacy1")
+           .replace("[env]", '[meta]\nlegacy = true\nlegacy_notes = "docs/x.md"\n\n[env]'))
+        shutil.rmtree(os.path.join(t, "boards", "legacy1", "refs"))
+        hard, soft, _ = evaluate(t)
+        if any("legacy1" in e for e in hard):
+            fails.append("legacy 板的缺口不该进 hard（应进 soft）")
+        if not any("legacy1" in e for e in soft):
+            fails.append("legacy 板的缺口没有进 soft（会被悄悄放过）")
+    finally:
+        shutil.rmtree(t, ignore_errors=True)
+
+    for f in fails:
+        print("✗ " + f, file=sys.stderr)
+    if fails:
+        return 1
+    print("✓ framework-lint 自测通过（正例 1 / 负例 7 / legacy 分流 2）")
+    return 0
+
+
+def main(argv):
+    if "--selftest" in argv:
+        return selftest()
+    if "--matrix" in argv:
+        return 1 if matrix() else 0
+    hard, soft, notes = evaluate()
+    for n in notes:
+        print("  ⓘ " + n)
+    for e in soft:
+        print("  ⚠ " + e)
+    for e in hard:
+        print("✗ " + e, file=sys.stderr)
+    if hard:
+        print("\n%d 处偏离标准骨架 —— 新板照抄时会不知道该抄哪个板" % len(hard), file=sys.stderr)
+        return 1
+    print("\n✅ 五板骨架一致（目录 / DTB 入口 / 说明件 / 事实表字段 / 内核口径 / 载荷位置）")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

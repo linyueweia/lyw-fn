@@ -63,16 +63,26 @@ pre_build = "hooks/pre-build.sh"
 payload_post = "hooks/payload-post.sh"
 rootfs = "hooks/rootfs.sh"
 
+# ── 框架要求：每块板对 board_json / rknn 必须显式表态 ─────────────────────
+# 有 → 给 file + 期望值（common/board-json-check.py 按它复核）；
+# 没有 → 写 omit_reason（为什么没有）。沉默不算表态：跳过≠通过。
+[board_json]
+omit_reason = "旧仓 lyw-kf 从未产出 board.json（LED/风扇 sysfs 路径未在本板取证）—— 不臆造，待实机取证后补"
+
+[rknn]
+omit_reason = "RK3568B2 单核 NPU：rknnlite 不存在「多核随机挑核」问题，钉核没有对象"
+
 [gates]
-# 网口与媒体两组判据都是转码死机/网口认不出事故的防回归，缺一不可
-dts = ["gates/dts-net.sh", "gates/dts-media.sh"]
+# 网口与媒体两组判据都是转码死机/网口认不出事故的防回归，缺一不可；
+# 入口固定一个 gates/dts-gate.sh（框架标准），它内部依次调 dts-net.sh 与 dts-media.sh
+dts = ["gates/dts-gate.sh"]
 # 媒体簇与官方 R5S 逐节点对标：参照件与例外清单都由契约声明，
 # 由 common/build-dtb.sh 统一跑（不写板级 wrapper —— 合并前就有两份 parity 实现）
 parity = "refs/rk3568-nanopi-r5s-official.dtb"
 parity_allowlist = "dts/r5s-media-allowlist.txt"
 # 板级特有静态判据（EEE 保持官方默认 / 存量修复件真被装 / .ko vermagic / 默认离线）；
 # 通用五类已由 common/repo-static.sh 统一覆盖
-repo = ["gates/repo-static.sh"]
+repo = ["gates/static.sh"]
 # 镜像侧六环引导链（DDR 1560MHz 变体 / U-Boot boot_targets / DTB 实机值 / 引导配置 /
 # eMMC 劫持 / btrfs + maxio.ko vermagic）。由 common/image-gate.sh ⑥ 调用 ——
 # 这是 lyw-kf 时代「构建脚本末尾自己跑一遍」的那份，搬到门禁里就不可能被跳过。

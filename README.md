@@ -58,11 +58,14 @@ boards/<id>/
   dts/                # 板级 DTS + 板级 dtsi（编译时铺进内核树）
   assets/             # board.json、服务单元、板级脚本（装配时注入）
   refs/               # 厂商真件 / 官方参照 DTB（只做对照，不参与装配）
-  gates/              # 本板 DTB 判据（语义断言，按本板规格书裁定）
+  gates/
+    dts-gate.sh       # DTB 判据**唯一入口**（标准槽位；板内可再拆 dts-*.sh）
+    static.sh         # 板级静态判据（[gates].repo 声明后才跑）
+    ...               # 板级追加判据（镜像侧追加用 [gates].image_extra）
   hooks/              # 本板独有逻辑（有条件分支的才放这里，且必须被 [hooks] 声明）
   patches/            # 对源件的一次性改造（**不参与装配**，产物已落到 dts/）
-  docs/               # 本板配方与排障（历史实机记录，原样保留）
-  uboot/              # 仅小件与 SHA256SUMS；整链件一律不进仓（大载荷走 url+sha256 pin）
+  docs/               # README.md（板级索引，固定名）+ 配方与排障
+  uboot/              # README.md + SHA256SUMS + 载荷件（仓内，装配零网络）
 common/
   board.py            # 契约读取/校验（唯一入口）
   build-dtb.sh        # 飞牛内核树编 DTB
@@ -81,7 +84,12 @@ common/
   rknn-core-gate.py   # NPU 钉核判据：契约 core_mask 必须与 DTB 核形态一致
   lib/need-root.sh    # 需要 root 的脚本统一入口（自己 exec sudo 重启，不指望调用方记得）
 tools/                # 契约门禁、工作流生成、分片策划、编排推演、链接审计、提权入口检查
+  framework-lint.py   # 标准板骨架判据（六条：目录/DTB入口/说明件/事实表/内核口径/载荷位置）
+  doc-path-lint.py    # 文档点名的仓内件必须真在（整合漏搬的机器判据）
+  offline-read/       # Windows 免驱离线读盘（ext4/btrfs 取证）
 templates/            # 每板工作流模板（生成物）
+docs/框架标准.md     # **标准骨架**：三件替换 / 七件套 / 字段表 / 门禁三层 / 加板七步
+docs/迁移对照.md      # 旧仓 → 本仓逐项对照（含「刻意没搬」的理由）
 docs/pitfalls/        # 统一坑库（飞牛线）
 ```
 
@@ -121,18 +129,25 @@ docs/pitfalls/        # 统一坑库（飞牛线）
 **偏离必须显式**：`[meta].legacy = true` + `[meta].legacy_notes` 指向偏离清单，
 否则 `board.py verify` 直接判红（当前唯一 legacy 板：`lyt-t68m`）。
 
-## 加一块新板（三步）
+## 加一块新板（照骨架填，七步）
+
+**完整步骤与字段表见 [`docs/框架标准.md`](docs/框架标准.md) §4**。骨架固定七件套：
 
 ```bash
-mkdir -p boards/new-board/{dts,assets,gates}
-cp templates/board.toml.tmpl boards/new-board/board.toml   # 改事实
-# 1) 写 DTS 与判据  2) 填 board.toml  3) 生成工作流
-python3 tools/genboard.py new-board
+cp -r boards/dc-a588 boards/new-board && rm -rf boards/new-board/{dts,assets,refs,gates,docs,uboot}/*
+mkdir -p boards/new-board/{dts,assets,refs,gates,uboot,docs}
+cp templates/board.toml.tmpl boards/new-board/board.toml    # 填事实表
+# 1) DTS  2) 载荷(uboot/+SHA256SUMS)  3) 基镜像与固件名  4) env  5) gates/dts-gate.sh
+# 6) docs/README.md  7) 跑下面四条判据
 python3 common/board.py verify new-board
-python3 tools/contract-gate.py && python3 tools/plan-boards.py
+python3 tools/framework-lint.py        # 骨架六项一致
+python3 tools/doc-path-lint.py         # 文档点名件在位
+python3 tools/genboard.py new-board    # 生成工作流（不要手写）
+bash tools/verify-all.sh
 ```
 
 侧栏立刻多一个「飞牛 · <板名>」入口，CI 自动纳入 matrix，不需要改 workflow。
+**不需要读任何别的板的脚本找逻辑** —— 逻辑都在 `common/` 与钩子槽位里。
 
 ## CI
 
@@ -175,5 +190,6 @@ bash common/image-gate.sh ai-733 out/ai-733/<img>
 
 ## 与旧仓的对应关系
 
-见 [`docs/迁移对照.md`](docs/迁移对照.md)。旧仓已冻结为「实机记录 + 载荷源」，
-不再接受板级改动；载荷与判据来源在 `board.toml` 里按 commit + sha256 钉死。
+见 [`docs/迁移对照.md`](docs/迁移对照.md)。**旧仓可以删了**：载荷已进 `boards/<id>/uboot/`、
+实机配方已进各板 `docs/`、文档点名件由 `tools/doc-path-lint.py` 逐条核对（331 处）。
+删库前的三条硬门与「迁了什么/刻意没搬什么」都在那份文档里。

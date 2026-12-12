@@ -21,6 +21,9 @@ run() {
 
 run "契约 schema 负例自测"        python3 common/board.py selftest
 run "契约（全部板）"              python3 common/board.py verify-all
+# 框架判据：五块板必须是同一副骨架 —— 这个仓的目的不是"合到一起"，而是"固化成骨架"
+run "标准板骨架判据自测"          python3 tools/framework-lint.py --selftest
+run "标准板骨架（五板一致）"      python3 tools/framework-lint.py
 run "生成物一致性"                python3 tools/genboard.py --check
 run "全仓契约门禁"                python3 tools/contract-gate.py
 run "契约门禁负例自测"            python3 tools/contract-gate.py --selftest

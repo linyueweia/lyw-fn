@@ -30,7 +30,9 @@ ref = "main"
 # 产地：linyueweia/lyw-hk @93be51cf —— 旧仓即将删库，2026-12-12 已搬进本仓 uboot/。
 # 装配只认仓内件（零网络），旧仓没了也照样能出固件。
 file = "uboot/h88k-istoreos2025-first32m.bin"
-sha256 = "7749c9b6fb077c0be0e4a7ca43d10a04da9152a20d07b8754a68cc414d247c09"
+sha256 = "7749c9b6fb077c0be0e4a7ca43d10a04da9152a20d07b8754a68cc414d247c09"   # 喂进镜像的字节
+# 本件没有 src_offset（恰好等于窗口长度），源件 = 喂进镜像的那段，两个指纹相等。
+sha256_source = "7749c9b6fb077c0be0e4a7ca43d10a04da9152a20d07b8754a68cc414d247c09"
 offset = 17408
 window = 33554432
 require_magic = ["RKNS@0x8000", "FIT@0x800000"]

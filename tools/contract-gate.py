@@ -105,6 +105,8 @@ soc = "rk3588"
 [dtb]
 name = "x.dtb"
 dts = "dts/x.dts"
+[board_json]
+omit_reason = "自测夹具"
 [kernel]
 repo = "r"
 ref = "main"

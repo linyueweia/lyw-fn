@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # xck-nas LYT T68M (RK3568) 媒体层 DT 门禁 —— 转码死机事故防回归（2026-10-19）
-# 用法: verify-t68m-media-dts.sh <dtb>     （由 common/build-dtb.sh 传 $OUT/<dtb>）
+# 用法: dts-gate.sh <dtb>     （由 common/build-dtb.sh 传 $OUT/<dtb>）
 # 判据来源（勿凭空增删）：
 #   L1 官方参照 refs/rk3568-nanopi-r5s-official.dtb 逐节点对照（对标本身由 [gates].parity 跑）
 #      （OPP 链接基线 7 = CPU×4+GPU+NPU+bus-npu；disable-auto-freq=3；rkvdec 锁频 396/396/396/600）
@@ -9,7 +9,7 @@
 #   L3 内核只认 rockchip,rk3568-iommu（孤串 rockchip,iommu-v2 不注册 SMMU）；
 #      rk_vcodec.ko of_match 认 rockchip,vpu-encoder-v2、不认 rockchip,rk3568-vepu
 set -u
-DTB="${1:?用法: verify-t68m-media-dts.sh <dtb>}"
+DTB="${1:?用法: dts-gate.sh <dtb>}"
 [ -f "$DTB" ] || { echo "✗ 找不到 DTB: $DTB"; exit 1; }
 
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
