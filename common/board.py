@@ -91,6 +91,23 @@ def rel(bid, path, root=None):
     return os.path.join(bdir(bid, root), path)
 
 
+def resolve_src(bid, src, root=None):
+    """[[inject]].src 的解析：先按板目录，找不到再看仓根。**唯一实现**。
+
+    root 是「boards 目录」（contract-gate 会传自己的临时 boards），仓根 = 它的上一级。
+
+    为什么必须是唯一实现（2026-12-12 事故）：校验侧（problems）认仓根共享件，
+    执行侧（assemble.sh）却只拼 boards/<id>/<src> —— 于是 gate 全绿，构建在
+    「注入 fnos-fix-rknn-core.sh」上 FileNotFoundError。两份实现必然漂移。
+    """
+    base = os.path.abspath(root or BOARDS)
+    repo_root = os.path.dirname(base)
+    hit = os.path.join(bdir(bid, root), src)
+    if not os.path.isfile(hit):
+        hit = os.path.join(repo_root, src)
+    return hit if os.path.isfile(hit) else ""
+
+
 def problems(bid, root=None):
     """schema + 实件校验。返回人话清单（空 = 通过）。"""
     errs = []
@@ -154,18 +171,11 @@ def problems(bid, root=None):
         errs.append("[env].set 里不许写 kernelfile —— 它由基镜像 p1 实况推导（写死会导致换基镜像必黑屏）")
 
     # ── 注入件：src 存在、dst 绝对、mode 三段 ──────────────────────────
-    # root 是「boards 目录」（contract-gate 会传自己的临时 boards），仓根 = 它的上一级
-    base = os.path.abspath(root or BOARDS)
-    repo_root = os.path.dirname(base)
     for i, item in enumerate(c.get("inject", []) or []):
         src = item.get("src", "")
         dst = item.get("dst", "")
-        # src 先按板目录解析，找不到再看仓根 —— 共享件（common/…）只存一份实现，
-        # 板级差异放在 contract/board.json 里，不许各板再抄一份脚本（NPU 钉核踩过）
-        hit = os.path.join(bdir(bid, root), src)
-        if src and not os.path.isfile(hit):
-            hit = os.path.join(repo_root, src)
-        if not src or not os.path.isfile(hit):
+        hit = resolve_src(bid, src, root) if src else ""
+        if not hit:
             errs.append(f"[[inject]]#{i} src={src!r} 不存在（板目录与仓根都没找到）")
         if not dst.startswith("/"):
             errs.append(f"[[inject]]#{i} dst={dst!r} 必须是镜像内绝对路径")
@@ -255,6 +265,18 @@ def main(argv):
             print("用法: board.py get <id> <dotted.key>", file=sys.stderr)
             return 2
         sys.stdout.write(get(argv[3], argv[2]))
+        return 0
+    if cmd == "resolve-src":
+        # 给 assemble.sh 用：注入源的绝对路径，找不到就非 0（不静默回显原文）
+        if len(argv) != 4:
+            print("用法: board.py resolve-src <id> <src>", file=sys.stderr)
+            return 2
+        p = resolve_src(argv[2], argv[3])
+        if not p:
+            print("✗ 注入源不存在：boards/%s/%s 与仓根 %s 都没有"
+                  % (argv[2], argv[3], argv[3]), file=sys.stderr)
+            return 1
+        print(p)
         return 0
     if cmd == "show":
         print(json.dumps(load(argv[2]), ensure_ascii=False, indent=2))

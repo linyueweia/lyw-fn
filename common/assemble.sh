@@ -292,7 +292,12 @@ fi
 
 while IFS='|' read -r src dst mode; do
     [[ -z "$src" ]] && continue
-    python3 "$ROOT/common/rootfs-ops.py" inject "$ROOT_MNT" --spec "$BD/$src|$dst|$mode" \
+    # 注入源的解析【只走 board.py 一份实现】：先板目录、再仓根（共享件 common/…）。
+    # 曾经这里自己拼 "$BD/$src"，而校验侧认仓根 —— gate 全绿、构建在
+    # 「注入 fnos-fix-rknn-core.sh」上 FileNotFoundError（2026-12-12 run #15/#16）。
+    SRC="$(python3 "$ROOT/common/board.py" resolve-src "$BOARD" "$src")" \
+        || fail "注入源解析失败：$src"
+    python3 "$ROOT/common/rootfs-ops.py" inject "$ROOT_MNT" --spec "$SRC|$dst|$mode" \
         || fail "注入 $dst 失败"
 done < <(python3 - "$BOARD" "$ROOT" <<'PY'
 import sys
