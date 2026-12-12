@@ -39,18 +39,28 @@ need_root() {
 
     # 显式 bash：不依赖脚本的可执行位（git 在部分文件系统上会丢 +x）
     # readlink -f：sudo 不换 cwd，但 $0 可能是相对路径，重启后要能再找到自己
-    #
-    # --preserve-env=GITHUB_TOKEN：sudo 默认 env_reset，会把 token 抹掉。而装配
-    # 走「没有 --base 就自己 fetch-base」那条路时，拉私有 Release 需要它；
-    # 抹掉后表现为 404，看着像「基镜像没了」。这里只保留这一个变量：
-    # 用 list 而不是 -E —— -E 保留全部变量，等于把调用方的整个环境带进来，
-    # 出了事根本分不清哪来的。变量不存在时 sudo 会忽略，不报错。
-    local -a CARGO=(sudo --)
-    if [[ -n "${GITHUB_TOKEN:-}" ]]; then
-        CARGO+=(--preserve-env=GITHUB_TOKEN)
-    fi
+    local -a CARGO
+    mapfile -t CARGO < <(need_root_argv "$(readlink -f "$0")")
+    exec "${CARGO[@]}" "$@"
+}
 
-    exec "${CARGO[@]}" bash "$(readlink -f "$0")" "$@"
+# ── 参数拼装单列出来：顺序错（`sudo -- --preserve-env=…` 会把选项当命令）──
+# 是本仓真实踩过的错 —— CI 上表现为 `sudo: --preserve-env=GITHUB_TOKEN:
+# command not found`，而本机不设 token，那条分支永远走不到。
+# 拆成纯函数后，这个顺序可以离线断言（见自测 ④⑤）。
+#
+# 只保留 GITHUB_TOKEN：装配走「没有 --base 就自己 fetch-base」那条路时，
+# 拉私有 Release 需要它；sudo 默认 env_reset 会抹掉，表现为 404，
+# 看着像「基镜像没了」。用 list 而不是 -E —— -E 保留全部变量，
+# 等于把调用方的整个环境带进来，出了事根本分不清哪来的。
+need_root_argv() {   # need_root_argv <脚本绝对路径> → 每行一个 argv 元素
+    local self="$1"
+    printf '%s\n' sudo
+    if [[ -n "${GITHUB_TOKEN:-}" ]]; then
+        printf '%s\n' --preserve-env=GITHUB_TOKEN
+    fi
+    # `--` 必须在所有选项【之后】：它之后的一切都被 sudo 当成命令
+    printf '%s\n' -- bash "$self"
 }
 
 #==========================================================================
@@ -60,8 +70,13 @@ need_root() {
 # 「代码里有 need_root」和「need_root 真的把 uid 变成 0」是两件事，
 # 前者绿、后者红的情况，正是 2026-12-12 run #7 那类事故的形态。
 #
-# 3 例：参数原样传递（含空格） / uid 真的变 0 / 去掉提权后必须判红。
-# 没有免密 sudo（本机）或没有 losetup 时**记账跳过**，不冒充通过。
+# 6 例，分两段：
+#   ⓐ 参数拼装（④⑤⑥）—— 纯字符串，**任何机器都能跑**。这一段是补上来的：
+#      第一版只有「真跑」那 3 例，而本机没有 losetup 时它们全跳过，
+#      于是 `sudo -- --preserve-env=…` 这个顺序错在本地完全看不见，
+#      到 CI 才以 `sudo: --preserve-env=GITHUB_TOKEN: command not found` 爆出来。
+#      能被跳过的判据，必须有一段跳不过的版本兜底。
+#   ⓑ 行为自证（①②③）—— 真跑一次提权，需要 Linux + 免密 sudo；缺任一项记账跳过。
 #==========================================================================
 selftest() {
     local T; T="$(mktemp -d)" || return 1
@@ -69,10 +84,43 @@ selftest() {
     local LIB out
     LIB="$(readlink -f "${BASH_SOURCE[0]}")"
 
+    # ── ⓐ 参数拼装（离线，跳不过）────────────────────────────────────────
+    local -a A
+    mapfile -t A < <(GITHUB_TOKEN= need_root_argv /x/y.sh)
+    if [[ "${A[*]}" == "sudo -- bash /x/y.sh" ]]; then
+        echo "  ✓ 无 token：sudo -- bash <self>（4 段）"; ok=$((ok+1))
+    else
+        echo "  ✗ 无 token 时拼装不对：${A[*]}"; bad=$((bad+1))
+    fi
+
+    mapfile -t A < <(GITHUB_TOKEN=t need_root_argv /x/y.sh)
+    if [[ "${A[*]}" == "sudo --preserve-env=GITHUB_TOKEN -- bash /x/y.sh" ]]; then
+        echo "  ✓ 有 token：选项在 -- 【之前】"; ok=$((ok+1))
+    else
+        echo "  ✗ 有 token 时拼装不对（选项跑到 -- 后面就会变成命令找不到）：${A[*]}"; bad=$((bad+1))
+    fi
+
+    # 结构断言：`--` 之后不允许再出现选项 —— 这是 run #10 那条报错的形态
+    local i pos=-1 tail_has_opt=0
+    for i in "${!A[@]}"; do
+        if [[ "${A[$i]}" == "--" ]]; then pos=$i; break; fi
+    done
+    if (( pos >= 0 )); then
+        for (( i = pos + 1; i < ${#A[@]}; i++ )); do
+            [[ "${A[$i]}" == -* ]] && tail_has_opt=1
+        done
+    fi
+    if (( pos >= 0 && tail_has_opt == 0 )); then
+        echo "  ✓ -- 之后没有残留选项（sudo -- --opt 会让 sudo 把选项当命令）"; ok=$((ok+1))
+    else
+        echo "  ✗ -- 缺失或其后仍有选项：${A[*]}"; bad=$((bad+1))
+    fi
+
+    # ── ⓑ 行为自证（需要 Linux + 免密 sudo）──────────────────────────────
+
     # 探针脚本：库路径**内联写死**，不能作为参数传 —— need_root 会 exec 自己，
     # 重启后 $@ 只剩业务参数；若库路径占着 $1，重启后就变成 `source alpha`。
-    # （本条自测第一版就是这么错的：本机跳过看不到，CI 一跑立刻炸 —— 又一次
-    #  「跑不到的路径等于不存在」，只是这次坐在判据自己身上。）
+    # （第一版就是这么错的，CI 一跑立刻炸。）
     # 未加引号的 heredoc：$LIB 展开成绝对路径，\$@ / \$* 保持字面量。
     cat >"$T/probe.sh" <<EOS
 #!/usr/bin/env bash
@@ -83,17 +131,29 @@ printf 'UID=%s ARGS=%s\n' "\$(id -u)" "\$*"
 EOS
 
     if ! command -v losetup >/dev/null 2>&1; then
-        echo "  ⓘ 跳过 3 例：本机没有 losetup（不是 Linux 宿主）—— 提权行为无法自证"
+        echo "  ⓘ 行为自证 3 例跳过：本机没有 losetup（不是 Linux 宿主）—— 提权真的发生没法验"
         rm -rf "$T" 2>/dev/null || python3 -c 'import shutil,sys;shutil.rmtree(sys.argv[1])' "$T"
         echo
-        echo "ⓘ need-root 自测：跳过 3 例，通过 0 例（跳过≠通过）"
+        if (( bad > 0 )); then
+            echo "❌ need-root 自测失败：%d 项（参数拼装就已不成立）" >&2
+            echo
+            echo "❌ need-root 自测失败：$bad 项"
+            return 1
+        fi
+        echo "ⓘ need-root 自测：参数拼装 $ok 例通过；行为自证 3 例跳过（跳过≠通过）"
         return 0
     fi
     if [[ "${EUID:-$(id -u)}" -ne 0 ]] && ! sudo -n true 2>/dev/null; then
-        echo "  ⓘ 跳过 3 例：本机没有免密 sudo（会卡在密码提示）—— 提权行为无法自证"
+        echo "  ⓘ 行为自证 3 例跳过：本机没有免密 sudo（会卡在密码提示）—— 提权真的发生没法验"
         rm -rf "$T" 2>/dev/null || python3 -c 'import shutil,sys;shutil.rmtree(sys.argv[1])' "$T"
         echo
-        echo "ⓘ need-root 自测：跳过 3 例，通过 0 例（跳过≠通过）"
+        if (( bad > 0 )); then
+            echo "❌ need-root 自测失败：%d 项（参数拼装就已不成立）" >&2
+            echo
+            echo "❌ need-root 自测失败：$bad 项"
+            return 1
+        fi
+        echo "ⓘ need-root 自测：参数拼装 $ok 例通过；行为自证 3 例跳过（跳过≠通过）"
         return 0
     fi
 
