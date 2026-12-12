@@ -27,7 +27,9 @@ ref = "main"
 
 [payload]
 # 32MiB 窗口。本件恰好等于窗口长度（33537024 B），不需要 trim/pad。
-url = "https://github.com/linyueweia/lyw-hk/raw/93be51cf8a0b931133bb9034e8108d45b31444fc/uboot/h88k-istoreos2025-first32m.bin"
+# 产地：linyueweia/lyw-hk @93be51cf —— 旧仓即将删库，2026-12-12 已搬进本仓 uboot/。
+# 装配只认仓内件（零网络），旧仓没了也照样能出固件。
+file = "uboot/h88k-istoreos2025-first32m.bin"
 sha256 = "7749c9b6fb077c0be0e4a7ca43d10a04da9152a20d07b8754a68cc414d247c09"
 offset = 17408
 window = 33554432

@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 
 try:
@@ -152,6 +153,23 @@ def problems(bid, root=None):
         errs.append("[payload].sha256 缺失 —— 载荷不做指纹校验等于不校验")
     if p.get("url") and "/raw/" not in p["url"] and "/releases/download/" not in p["url"]:
         errs.append("[payload].url 必须是可直取的 raw/release 地址（github.com/<owner>/<repo>/raw/<sha>/…）")
+    # ── 载荷自洽：整合仓必须能独立出固件，兄弟仓删了也得活 ──────────────
+    # 2026-12-12：五块板的 url 还指着 ai-ff/GF/lyw-hk/lyw-kf/xck-nas 的 raw，
+    # 那些仓是「即将删库」的兄弟仓 —— 以 url 为真相源的装配等于把产线挂在别人的坟头上。
+    # 判据不是「注释里别出现旧仓名」（产地留痕有用），而是「运行时不许去旧仓取件」。
+    if p.get("file") and p.get("url"):
+        errs.append("[payload] file 与 url 同时给 —— 两个真相源必漂，仓内件在位就只留 file")
+    if p.get("file"):
+        pf = os.path.join(bdir(bid, root), p["file"])
+        if not os.path.isfile(pf):
+            errs.append(f"[payload].file={p['file']!r} 不在仓内（期望 boards/{bid}/{p['file']}）")
+        elif os.path.getsize(pf) == 0:
+            errs.append(f"[payload].file={p['file']!r} 是空文件")
+    if p.get("url"):
+        m = re.match(r"https?://github\.com/([^/]+)/([^/]+)/", p["url"])
+        if m and m.group(1).lower() == "linyueweia" and m.group(2) != "fnnas-base-images":
+            errs.append(f"[payload].url 指向旧板仓 linyueweia/{m.group(2)} —— 整合后该仓要删，"
+                        f"把载荷搬进 boards/{bid}/uboot/ 并改用 file")
     off = int(p.get("offset", 0))
     win = int(p.get("window", 0))
     if not p.get("inherit_base"):
@@ -411,52 +429,59 @@ dts = ["gates/dts-gate.sh"]
         check("id 与目录名不一致", "badid", "不一致",
               sub('id = "badid"', 'id = "something-else"'))
         check("载荷缺 sha256", "badsha", "sha256", drop_line("sha256"))
-        # 逐个走样点：直接改 toml 文本
-        d = os.path.join(tmp, "baddtb")
-        mk("baddtb")
-        p = os.path.join(d, "board.toml")
-        txt = open(p, encoding="utf-8").read().replace('name = "rk3588-t.dtb"', 'name = "rockchip/rk3588-t.dtb"')
-        open(p, "w", encoding="utf-8").write(txt)
-        if "不能带路径" not in " | ".join(problems("baddtb", tmp)):
-            fails.append("dtb.name 带路径：没抓到（内核 Makefile 会静默不编）")
+        # 逐个走样点：全部走「改文本」这条路（看见错契约能红 ≠ 任何这类错都能红）
+        check("dtb.name 带路径", "baddtb", "不能带路径",
+              sub('name = "rk3588-t.dtb"', 'name = "rockchip/rk3588-t.dtb"'))
+        check("契约里写死 fdtfile", "badfdt", "fdtfile",
+              sub("[gates]", '[env]\nset = { fdtfile = "x.dtb" }\n\n[gates]'))
+        check("缺 must_not_mask", "badmask", "must_not_mask",
+              sub('must_not_mask = ["pwm-fancontrol"]', ""))
+        check("缺 DTS 判据", "badgate", "没验",
+              sub('dts = ["gates/dts-gate.sh"]', "dts = []"))
+        check("载荷偏移不是 17408", "badoff", "17408",
+              sub("offset = 17408", "offset = 16384"))
 
-        d = os.path.join(tmp, "badfdt")
-        mk("badfdt")
-        p = os.path.join(d, "board.toml")
-        txt = open(p, encoding="utf-8").read() + '\n[env]\nset = { fdtfile = "x.dtb" }\n'
-        open(p, "w", encoding="utf-8").write(txt)
-        if "fdtfile" not in " | ".join(problems("badfdt", tmp)):
-            fails.append("契约里写死 fdtfile：没抓到")
+        # ── 载荷自洽：整合仓必须能独立出固件（兄弟仓删了也得活）──────────────
+        # 2026-12-12 实测走样：五块板的 url 全指着 ai-ff/GF/lyw-hk/lyw-kf/xck-nas 的
+        # raw —— 那些仓马上要删，装配却还去那儿取件。判据必须能拦住这一整类。
+        check("载荷 url 指向旧板仓", "oldurl", "旧板仓",
+              sub("https://github.com/o/r/raw/abc/uboot/p.bin",
+                  "https://github.com/linyueweia/lyw-hk/raw/abc/uboot/p.bin"))
+        # 反例的另一面：基镜像产线仓（fnnas-base-images）是独立仓、不删，不许误红
+        d_good_url = os.path.join(tmp, "baseurl")
+        mk("baseurl",
+           sub("https://github.com/o/r/raw/abc/uboot/p.bin",
+               "https://github.com/linyueweia/fnnas-base-images/raw/abc/uboot/p.bin"))
+        if any("旧板仓" in e for e in problems("baseurl", tmp)):
+            fails.append("基镜像仓 url 被误判成旧板仓（fnnas-base-images 是独立产线，不删）")
 
-        d = os.path.join(tmp, "badmask")
-        mk("badmask")
-        p = os.path.join(d, "board.toml")
-        txt = open(p, encoding="utf-8").read().replace('must_not_mask = ["pwm-fancontrol"]', "")
-        open(p, "w", encoding="utf-8").write(txt)
-        if "must_not_mask" not in " | ".join(problems("badmask", tmp)):
-            fails.append("缺 must_not_mask：没抓到")
-
-        d = os.path.join(tmp, "badgate")
-        mk("badgate")
-        p = os.path.join(d, "board.toml")
-        txt = open(p, encoding="utf-8").read().replace('dts = ["gates/dts-gate.sh"]', 'dts = []')
-        open(p, "w", encoding="utf-8").write(txt)
-        if "没验" not in " | ".join(problems("badgate", tmp)):
-            fails.append("缺 DTS 判据：没抓到")
+        check("file 给了但件不在位", "nofile", "不在仓内",
+              sub('url = "https://github.com/o/r/raw/abc/uboot/p.bin"',
+                  'file = "uboot/nope.bin"'))
+        check("file 与 url 同时给", "twosrc", "两个真相源",
+              sub('url = "https://github.com/o/r/raw/abc/uboot/p.bin"',
+                  'file = "uboot/p.bin"\nurl = "https://github.com/o/r/raw/abc/uboot/p.bin"'))
+        # 正例：file 指到仓内实件（这一路必须绿，否则「件在位了还红」= 逼人回 url）
+        os.makedirs(os.path.join(tmp, "okfile", "uboot"), exist_ok=True)
+        open(os.path.join(tmp, "okfile", "uboot", "p.bin"), "wb").write(b"\0" * 16)
+        mk("okfile", sub('url = "https://github.com/o/r/raw/abc/uboot/p.bin"',
+                         'file = "uboot/p.bin"'))
+        got = problems("okfile", tmp)
+        if got:
+            fails.append(f"仓内载荷正例被误判：{got}")
+        # 空文件也是走样：在位但 0 字节 = 一个假件，装配到镜像里就是砖
+        # （注意先造件再 check —— check 内部会造板并立刻断言）
+        os.makedirs(os.path.join(tmp, "emptyfile", "uboot"), exist_ok=True)
+        open(os.path.join(tmp, "emptyfile", "uboot", "empty.bin"), "wb").close()
+        check("file 指向空文件", "emptyfile", "空文件",
+              sub('url = "https://github.com/o/r/raw/abc/uboot/p.bin"',
+                  'file = "uboot/empty.bin"'))
 
         # legacy 板必须给出偏离清单：没有清单的 legacy = 「看着标准，其实是例外」
         check("legacy 但没给偏离清单", "badlegacy", "legacy_notes",
               sub("[assemble]", '[meta]\nlegacy = true\n\n[assemble]'))
         check("legacy 清单文件不存在", "badlegacy2", "不存在",
               sub("[assemble]", '[meta]\nlegacy = true\nlegacy_notes = "docs/nope.md"\n\n[assemble]'))
-
-        d = os.path.join(tmp, "badoff")
-        mk("badoff")
-        p = os.path.join(d, "board.toml")
-        txt = open(p, encoding="utf-8").read().replace("offset = 17408", "offset = 16384")
-        open(p, "w", encoding="utf-8").write(txt)
-        if "17408" not in " | ".join(problems("badoff", tmp)):
-            fails.append("载荷偏移不是 17408：没抓到")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -464,7 +489,7 @@ dts = ["gates/dts-gate.sh"]
         print("✗ " + f, file=sys.stderr)
     if fails:
         return 1
-    print(f"✓ board.py 契约自测通过（正例 1 / 负例 {cnt['neg'] + 7}）")
+    print(f"✓ board.py 契约自测通过（正例 2 / 负例 {cnt['neg']}）")
     return 0
 
 

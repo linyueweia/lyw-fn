@@ -28,9 +28,11 @@ repo = "https://github.com/unifreq/linux-6.18.y.git"
 ref = "main"                       # 也可写 commit sha
 
 [payload]
-# 大件不进仓：url 指到旧板仓的 raw（带 commit）+ sha256 钉死。
+# 载荷必须进仓：file 指向 boards/<id>/uboot/ 下的实件，装配零网络（旧板仓删了也照样出固件）。
+# 产地（哪个旧仓、哪个 commit）写在注释里留痕，但**不许**留成 url —— 那是把产线挂在别人的仓上。
 # 32MiB 全量前缀件（头部是 GPT 区）要 src_offset = 17408 并开 trim。
-url = "https://github.com/linyueweia/<repo>/raw/<commit>/uboot/<payload>.bin"
+file = "uboot/<payload>.bin"
+# 产地：linyueweia/<旧仓> @<commit>（仅留痕，装配不读）
 sha256 = "REPLACE-ME"
 offset = 17408                     # 只能 17408（LBA34 = 分区项区结束）
 window = 16777216                  # 16MiB 或 33554432

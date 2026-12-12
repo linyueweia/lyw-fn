@@ -38,7 +38,9 @@ ref = "main"
 # 32MiB 全量前缀件（LYW 仓构建的 iStoreOS U-Boot）：
 #   U-Boot 2025.10-OpenWrt / ddr-v1.23，boot_targets 已是 mmc 优先，含 fdt_fixup_memory。
 # 弃用飞牛官方 2026.04-TRIM：RK3568 上跑不完全链路（实测 booti 后无输出）。
-url = "https://github.com/linyueweia/xck-nas/raw/76bc4b67296cd261083a50ff616643dbf221954a/uboot/lyw-istoreos-first32m.bin"
+# 产地：linyueweia/xck-nas @76bc4b67 —— 旧仓即将删库，2026-12-12 已搬进本仓 uboot/。
+# 装配只认仓内件（零网络），旧仓没了也照样能出固件。
+file = "uboot/lyw-istoreos-first32m.bin"
 sha256 = "603b969860be1d91bc862cfef5508ee0b8a32bdf9fc4bf174a06c6b98d27f7a5"   # [17408:] 切片
 sha256_source = "c7d0dd7b0ad590f44e23ab23d609ec300f693d9dea040f6aa3f01548ff64ceae"
 src_offset = 17408

@@ -31,7 +31,9 @@ ref = "main"
 [payload]
 # 16MiB 窗口 + 实机件载荷：由原厂 idbloader + u-boot.itb 拼成，
 # 起点 17408 = LBA34（GPT 分区项区结束），不碰母本分区表。
-url = "https://github.com/linyueweia/ai-ff/raw/435d5bee1a2775ee30caa07d450ef3000ced26ab/uboot/ai733-fnos-loader.bin.gz"
+# 产地：linyueweia/ai-ff @435d5bee —— 旧仓即将删库，2026-12-12 已搬进本仓 uboot/。
+# 装配只认仓内件（零网络），旧仓没了也照样能出固件。
+file = "uboot/ai733-fnos-loader.bin.gz"
 compression = "gzip"
 sha256 = "f5ef1b748d0b34af6517acf680cbf85dec2d2af144459960fcf41600af404eb2"     # 解压后喂进镜像的字节
 sha256_source = "7025d3d6b9f1011c184f66771f094ee78cacee45dd474e2cc355cd48a4051d15"  # 仓外源件

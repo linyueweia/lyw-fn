@@ -87,8 +87,12 @@ if truthy "$INHERIT"; then
     ok "本板沿用基镜像自带引导件（契约 payload.inherit_base）"
 else
     PAYLOAD="$OUT_DIR/.payload.bin"
-    if [[ -n "$PAYLOAD_FILE" && -f "$BD/$PAYLOAD_FILE" ]]; then
+    # file 与 url 的区别：file = 仓内件（零网络、删旧仓不影响）；url = 仓外 pin。
+    # 2026-12-12：契约给了 file 但件不在位时，**不许**静默回落到 url ——
+    # 那等于「仓内件是否真被用上」这条判据可以跳过（跳过≠通过）。
+    if [[ -n "$PAYLOAD_FILE" ]]; then
         SRC="$BD/$PAYLOAD_FILE"
+        [[ -f "$SRC" ]] || fail "契约 [payload].file=$PAYLOAD_FILE 不在位（期望 $SRC）—— 仓内件必须随仓走"
     elif [[ -n "$PAYLOAD_URL" ]]; then
         SRC="$OUT_DIR/.payload.dl"
         if [[ ! -f "$SRC" ]]; then
