@@ -187,6 +187,21 @@ PY
     fi
 fi
 
+# ⑨ 预编模块的「产出目录」与「消费目录」必须是同一个，且缺件不许跳过 ──────
+# run 48955242001：三模块真产出、vermagic 全对，却卡在 rootfs 钩子上 ——
+# pre-build 写 $FN_OUT/modules/built，rootfs.sh 默认读 $FN_BOARD_DIR/modules/built，
+# 后者在 CI 根本不存在，于是整块「注入 .ko / 固件 / modules-load.d」被 -d 判掉，
+# 一路静默，直到最后一条断言才崩。**跳过 ≠ 通过**，尤其是"跳过就出个没网口驱动的固件"。
+PB="$BD/hooks/pre-build.sh"; RS="$BD/hooks/rootfs.sh"
+pair_ok=1
+grep -q '\$FN_OUT/modules/built' "$PB" 2>/dev/null \
+    || { bad "pre-build.sh 没把模块写到 \$FN_OUT/modules/built"; pair_ok=0; }
+grep -q '\${FN_OUT:-}/modules/built' "$RS" 2>/dev/null \
+    || { bad "rootfs.sh 的模块目录默认值没跟 pre-build 的产出目录对齐（\$FN_OUT/modules/built）"; pair_ok=0; }
+grep -q '找不到预编模块目录' "$RS" 2>/dev/null \
+    || { bad "rootfs.sh 缺件时会静默跳过（必须 fail —— 没有 .ko 就没有网口驱动）"; pair_ok=0; }
+[[ $pair_ok -eq 1 ]] && good "预编模块：产出目录与消费目录同一，缺件即失败（不静默跳过）"
+
 echo "------------------------------------------------"
 if [[ $FAIL -eq 0 ]]; then echo "K1 板级静态判据：ALL PASS"; else echo "K1 板级静态判据：FAIL"; fi
 exit $FAIL

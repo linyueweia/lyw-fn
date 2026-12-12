@@ -16,12 +16,24 @@ set -euo pipefail
 
 FN_ROOT_MNT="${FN_ROOT_MNT:?需要 FN_ROOT_MNT（rootfs 挂载点）}"
 FN_BOARD_DIR="${FN_BOARD_DIR:?需要 FN_BOARD_DIR（板目录）}"
-FN_ASSETS="$FN_BOARD_DIR/assets"
-FN_MODULES="${FN_MODULES:-$FN_BOARD_DIR/modules/built}"
-
 fail() { echo "✗ $*" >&2; exit 1; }
 ok()   { echo "  ✓ $*"; }
 umount_safe() { for i in 1 2 3; do umount "$1" && return 0; sync; sleep 1; done; umount -l "$1" || true; }
+
+FN_ASSETS="$FN_BOARD_DIR/assets"
+# 预编模块目录必须与 hooks/pre-build.sh 的**产出目录**是同一个。
+# pre-build 写 "$FN_OUT/modules/built"；这里原来默认 "$FN_BOARD_DIR/modules/built"（板目录），
+# CI 上那目录根本不存在 → 整个「注入 .ko / 固件 / modules-load.d」块被 -d 判掉，
+# 一路静默，直到最后一条断言才崩（run 48955242001：✗ kickpi-k1.conf 缺 maxio）。
+# 「目录不在就跳过」在这里等于「出一个没有网口驱动的固件」，所以不是跳过，是失败。
+# 顺序：显式传入 > pre-build 的产物目录 > 板内手工预编件（本地调试用）。
+FN_MODULES="${FN_MODULES:-${FN_OUT:-}/modules/built}"
+if [[ -z "${FN_OUT:-}" || ! -d "$FN_MODULES" ]]; then
+    [[ -d "$FN_BOARD_DIR/modules/built" ]] && FN_MODULES="$FN_BOARD_DIR/modules/built"
+fi
+[[ -d "$FN_MODULES" ]] \
+    || fail "找不到预编模块目录（期望 ${FN_OUT:-<FN_OUT 未设>}/modules/built）—— \
+pre-build.sh 应产出；没有 .ko 就没有网口/WiFi 驱动，不能出固件"
 
 # 内核 release 必须取自**本镜像 rootfs**，不是宿主 uname -r：
 # 模块 vermagic 绑的是镜像内核，取错等于整批模块白注入。
@@ -30,7 +42,8 @@ KREL="$(ls -1 "$FN_ROOT_MNT/usr/lib/modules" 2>/dev/null | sort -V | tail -1 || 
 
 echo "==== 4) rootfs 注入（模块/固件）===="
 
-if [[ -n "$FN_MODULES" && -d "$FN_MODULES" ]]; then
+# FN_MODULES 已在上面硬断言存在 —— 这里不是"有就注入"，是"必须有"。
+if [[ -d "$FN_MODULES" ]]; then
     KDIR="$FN_ROOT_MNT/usr/lib/modules/$KREL"
     if [[ ! -d "$KDIR" ]]; then
         echo "  rootfs 里现有的模块目录:"
