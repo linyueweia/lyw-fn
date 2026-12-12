@@ -40,6 +40,8 @@ run "DTS 语法门负例自测"          python3 common/dts-lint.py --selftest
 run "镜像门禁负例自测"            bash common/image-gate.sh --selftest
 run "NPU 钉核判据负例自测"        python3 common/rknn-core-gate.py --selftest
 run "root 入口提权判据自测"        python3 tools/root-entry-lint.py --selftest
+run "固件名一致性负例自测"        python3 tools/firmware-name-lint.py --selftest
+run "固件名与整合前一致"          python3 tools/firmware-name-lint.py
 run "提权行为自证（真跑一次 sudo）"  bash common/lib/need-root.sh
 run "root 入口都自备提权"          python3 tools/root-entry-lint.py
 run "引导契约反查负例自测"        bash common/p1-contract.sh --selftest

@@ -13,7 +13,11 @@ model_id = "kickpi,k1"
 model_name = "KICKPI K1"
 
 [base]
-label = "KICKPI-K1"
+# 产物文件名必须与整合前一致（旧仓 lyw-kf 的 Release 附件名
+# fnos_Mainland-PE_arm_12_Kickpi-k1.img.xz，2026-10-15 定案；
+# 见 docs/PORTING.md 与 tools/firmware-names.tsv）。
+# 曾误写成全大写 KICKPI-K1 —— 用户拿到的文件名会变，认不出是同一块板。
+label = "Kickpi-k1"
 repo = "linyueweia/fnnas-base-images"
 asset = "fnnas-official-arm64-image_rockchip.img.gz"
 tag = "latest"

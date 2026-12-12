@@ -1,0 +1,18 @@
+# 整合前的固件名（唯一权威记录）—— 构建产物必须与之一致
+#
+# 为什么要有这张表：
+#   用户拿到的是**文件名**。合仓重构时如果把 label 改了个大小写（比如
+#   Kickpi-k1 → KICKPI-K1），镜像内容可能完全正确，但用户认不出这是同一块板，
+#   历史脚本/教程里写的路径也全部失效。这种事不会报错，只会被"感觉怪"。
+#
+# 数据来源：各旧仓 GitHub Releases 的附件名（2026-12-12 核对）。
+#   板            固件基名（不含 .img/.img.xz）              旧仓      旧 tag
+# 判据：tools/firmware-name-lint.py，verify-all 每次必跑。
+#
+# 格式：<板 id>\t<固件基名>\t<旧仓>\t<旧 tag>     （制表符分隔）
+
+ai-733	fnos_Mainland-PE_arm_12_AI733-RK3588	ai-ff	fnos_ai733_2
+dc-a588	fnos_Mainland-PE_arm_12_DCZTL-DC-A588	GF	fnos_dc-a588_29
+hinlink-h88k	fnos_Mainland-PE_arm_12_HINLINK-H88K	lyw-hk	fnos_hinlink-h88k_65
+kickpi-k1	fnos_Mainland-PE_arm_12_Kickpi-k1	lyw-kf	fnos_kickpi-k1_85
+lyt-t68m	fnos_Mainland-PE_arm_12_LYT-T68M	xck-nas	fnos_LYT-T68M_26
