@@ -71,6 +71,7 @@ done
 
 # board.json：静态件逐板核对（有 board_json 的板才查）
 printf '\n== board.json 判据（仓内静态件）\n'
+if python3 common/board-json-check.py --selftest; then :; else echo "   ✗ 自测不过（判据本身有问题）"; FAIL=1; fi
 for b in $(python3 common/board.py boards); do
     f="$(python3 common/board.py get "$b" board_json.file)"
     [ -n "$f" ] || continue

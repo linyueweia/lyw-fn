@@ -25,7 +25,72 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+def _selftest() -> int:
+    """造两块假板：一块 timer 带 delay（该绿），一块 timer 不带（必须红，且话要说清楚）。
+
+    为什么这条自测必须存在：AI733 的绿灯在实机上常亮不闪，而**所有门禁都是绿的** ——
+    判 DTB 里有 trigger=timer、判 board.json 里 trigger=timer，两边都对。
+    缺的那条判据是「timer 不带正 delay = 常亮」，它只能靠这个负例证明自己会红。
+    """
+    import contextlib
+    import io as _io
+    import shutil
+    import tempfile
+
+    TOML = """schema = 1
+[board]
+id = "bx"
+[board_json]
+model_id = "bx,rk3588"
+model_name = "BX"
+led = [%s]
+"""
+    fails = []
+    t = tempfile.mkdtemp(prefix="bjc-")
+    try:
+        os.makedirs(os.path.join(t, "boards", "bx", "assets"))
+        toml_line = ('{ name = "X", sysfs = "XLED", trigger = "timer", '
+                     'delay_on = 500, delay_off = 500 }')
+        jp = os.path.join(t, "boards", "bx", "assets", "board.json")
+
+        def run(led, line=toml_line):
+            with open(os.path.join(t, "boards", "bx", "board.toml"), "w", encoding="utf-8") as f:
+                f.write(TOML % line)
+            with open(jp, "w", encoding="utf-8") as f:
+                json.dump({"model": {"id": "bx,rk3588", "name": "BX"}, "led": led}, f)
+            err, out = _io.StringIO(), _io.StringIO()
+            with contextlib.redirect_stderr(err), contextlib.redirect_stdout(out):
+                rc = main(["x", jp, "bx", "--root", t])
+            return rc, err.getvalue() + out.getvalue()
+
+        rc, msg = run([{"name": "X", "sysfs": "XLED", "trigger": "timer",
+                        "delay_on": 500, "delay_off": 500}])
+        if rc != 0:
+            fails.append(f"正例（timer + delay 500/500）被误判红：{msg.strip()}")
+        rc, msg = run([{"name": "X", "sysfs": "XLED", "trigger": "timer"}])
+        if rc == 0:
+            fails.append("负例（timer 不带 delay = 常亮）没被抓到 —— 这条判据等于不存在")
+        elif "常亮" not in msg:
+            fails.append(f"负例红了但没说清原因（应提到 0/0 = 常亮）：{msg.strip()}")
+        rc, msg = run(
+            [{"name": "X", "sysfs": "XLED", "trigger": "heartbeat"}],
+            line='{ name = "X", sysfs = "XLED", trigger = "heartbeat" }')
+        if rc != 0:
+            fails.append(f"heartbeat 无参被误判红（heartbeat 不需要 delay）：{msg.strip()}")
+    finally:
+        shutil.rmtree(t, ignore_errors=True)
+
+    for f in fails:
+        print("✗ " + f, file=sys.stderr)
+    if fails:
+        return 1
+    print("✓ board-json-check 自测通过（正例 1 / 负例 1 / heartbeat 1）")
+    return 0
+
+
 def main(argv) -> int:
+    if "--selftest" in argv:
+        return _selftest()
     quiet = "--quiet" in argv
     root = ROOT
     for i, a in enumerate(argv):
@@ -90,6 +155,24 @@ def main(argv) -> int:
         for k, v in want.items():
             if hit.get(k) != v:
                 errs.append(f"led[{want.get('sysfs')}].{k} 应为 {v!r}（实际 {hit.get(k)!r}）")
+
+    # LED 触发器的语义坑（2026-12-12 AI733 实机：DTB 写了 timer，灯照样常亮不闪）。
+    # timer 的 blink_delay_on/off 没有 DT 绑定，注册时是 0/0，而 0/0 的语义是「常亮」。
+    # 所以「声明了 timer」必须连 delay 一起声明正数，否则这条声明是空话 ——
+    # 灯闪不闪在截图上看起来正常，只能在这里把它变成一条会红的规则。
+    for it in d.get("led") or []:
+        if not isinstance(it, dict):
+            continue
+        if (it.get("trigger") or "") == "timer":
+            try:
+                blink = int(it.get("delay_on")) > 0 and int(it.get("delay_off")) > 0
+            except (TypeError, ValueError):
+                blink = False
+            if not blink:
+                errs.append(
+                    f"led[{it.get('sysfs')}] trigger=timer 但 delay_on/delay_off 不是正数"
+                    f"（实际 {it.get('delay_on')!r}/{it.get('delay_off')!r}）"
+                    " —— 内核按 0/0 = 常亮处理，灯不会闪；要么给正整数，要么改用 heartbeat")
 
     for want in spec.get("fan", []) or []:
         got = d.get("fan") or []

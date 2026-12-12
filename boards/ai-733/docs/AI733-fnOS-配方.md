@@ -130,24 +130,47 @@ python3 -c "import fcntl,os;fd=os.open('/dev/i2c-4',os.O_RDWR);fcntl.ioctl(fd,0x
 
 ## 面板 LED 与 NPU 钉核（2026-12-12）
 
-### 绿灯常亮不闪 → `linux,default-trigger = "timer"`
+### 绿灯常亮不闪 → 两次才修好：DTB 写 `timer` 只是**一半**
 
-出厂 dump 的 LED 节点是 `default-on`，所以面板绿灯**亮着但不闪**（用户实机反馈）。
-本仓把 `gpio-leds/led-green`（label `LIGHT_BOARD_BLUE`）改成 `timer`：
-内核 500ms 亮 / 500ms 灭，稳定可见。`heartbeat` 也合法，但它按 CPU 负载跳，空载时几乎看不出在闪。
+第一版（2026-12-12 上午）：出厂 dump 的 LED 节点是 `default-on`，所以绿灯常亮。
+把 `gpio-leds/led-green`（label `LIGHT_BOARD_BLUE`）改成 `linux,default-trigger = "timer"`，
+`dts-gate.sh` 判 trigger ∈ {timer, heartbeat} 也绿了 —— **但实机二验仍然是常亮不闪**。
 
-**不刷机也能先验**（改 trigger 是运行时可写的）：
+第二版（同日晚）：根因不是 DTB 写错，而是 **`timer` 触发器的 delay 没有 DT 绑定**。
+内核注册 LED 时 `blink_delay_on / blink_delay_off` 都是 0，而核心逻辑对 0/0 的处理是
+**solid-on（常亮）**，不是"闪"：
+
+| DTB 里写的 | 触发器 | delay | 实机表现 |
+|---|---|---|---|
+| `default-on`（原厂） | 无 | — | 常亮 |
+| `timer` | timer | 0/0 | **常亮（和没改一样）** |
+| `timer` + 开机写 `delay_on/off` | timer | 500/500 | 闪 |
+
+所以"闪"这件事**必须有用户态**：`common/led-blink.sh` + `common/led-blink.service`
+开机读 `/boot/board.json` 的 `led[]`（sysfs / trigger / delay_on / delay_off），写进
+`/sys/class/leds/<sysfs>/`，写完**回读 trigger 与 delay**，不符就退 1（`systemctl --failed` 里可见）。
+写不进的兜底链：timer → heartbeat → 失败报错；heartbeat 无参，空载时跳得慢但**会跳**。
+
+**不刷机也能验**（这三行就是"闪"的全部要素）：
 
 ```bash
-ls /sys/class/leds/                       # 找 LIGHT_BOARD_BLUE
+ls /sys/class/leds/                                   # 有 LIGHT_BOARD_BLUE 说明 LED 已注册
+cat /sys/class/leds/LIGHT_BOARD_BLUE/trigger           # 方括号里是当前生效的 trigger
 echo timer > /sys/class/leds/LIGHT_BOARD_BLUE/trigger
-echo 200   > /sys/class/leds/LIGHT_BOARD_BLUE/delay_on
-echo 800   > /sys/class/leds/LIGHT_BOARD_BLUE/delay_off
+echo 500   > /sys/class/leds/LIGHT_BOARD_BLUE/delay_on
+echo 500   > /sys/class/leds/LIGHT_BOARD_BLUE/delay_off   # ← 灯从这里开始闪
 ```
 
-如果这样能闪、刷机后不闪，说明 DTB 没生效（看 p1 `/dtb/rockchip/rk3588-ai-733.dtb` 的 sha 与构建产物是否一致）。
-判据：`gates/dts-gate.sh` 对本仓产物要求 trigger ∈ {timer, heartbeat}，回退成 `default-on` 直接判红
-（`refs/` 下的原厂真件不要求 —— 它本来就该是 default-on）。
+判据（这次补的是**会红的那一条**，不是又一条"写得对"）：
+
+- `common/board-json-check.py`：`trigger = timer` 的板，`delay_on/delay_off` 必须是正数，
+  否则判红并写明"0/0 = 常亮"（自带 `--selftest`：timer 带 delay 绿 / 不带红 / heartbeat 绿）；
+- `gates/dts-gate.sh`：产物 DTB 的 trigger ∈ {timer, heartbeat}，回退成 `default-on` 判红
+  （`refs/` 下的原厂真件不要求 —— 它本来就该是 default-on）；
+- `common/image-gate.sh`：`led-blink.sh` / `.service` / enable 符号链接按通用注入判据核 sha 与权限。
+
+> 教训写在 `docs/pitfalls/`：**"声明得对"和"机器上真发生"是两类事实**。
+> 前两次门禁全绿时，灯的物理状态没有任何一条判据在看 —— 判据只读了我们自己的声明。
 
 ### NPU `core_mask` 钉死到 `NPU_CORE_ALL`
 

@@ -7,25 +7,51 @@
 出厂 dump 的 `gpio-leds/led-green` 是 `linux,default-trigger = "default-on"`：
 灯亮着，但不闪。用户第一反应是"系统卡了"，实际系统好得很。
 
-修法（任选，都不改硬件）：
+### 第一层：把 `default-on` 改成 `timer`（2026-12-12 上午，**只修了一半**）
 
-| 目标 | trigger | 备注 |
-|---|---|---|
-| 稳定可见的闪 | `timer` | 内核默认 500ms 亮 / 500ms 灭；`delay_on/off` 可运行时调 |
-| 随负载跳 | `heartbeat` | 空载时几乎看不出在闪（别用它做"系统还活着"的指示） |
+### 第二层：DTB 写了 `timer`，灯照样常亮（同日晚实机二验）
+
+> 本文档早先在这里写着"`timer`：内核默认 500ms 亮 / 500ms 灭"。**这句话是错的**，
+> 而且正是因为信了它，第一版改完 DTB 就收工了。
+
+事实：`timer` 触发器的 `blink_delay_on/off` **没有 DT 绑定**，内核注册 LED 时两者都是 0，
+而核心逻辑对 0/0 的处理是 **solid-on（常亮）**，不是"闪"：
+
+| DTB 里写的 | 触发器 | delay | 实机表现 |
+|---|---|---|---|
+| `default-on`（原厂） | 无 | — | 常亮 |
+| `timer` | timer | 0 / 0 | **常亮（和没改一样）** |
+| `timer` + 用户态写 500/500 | timer | 500 / 500 | 闪 |
+| `heartbeat` | heartbeat | 无参 | 会跳，但按负载跳，空载几乎看不出 |
+
+所以"闪"是一个**动作**，不是一条声明：必须有人去 sysfs 写 delay。
+修法是 `common/led-blink.{sh,service}` —— 开机读 `board.json` 的 `led[]`
+（`sysfs` / `trigger` / `delay_on` / `delay_off`）写进 `/sys/class/leds/<sysfs>/`，
+写完**回读** trigger 与 delay，不符退 1（`systemctl --failed` 里看得见）。
+写不进时兜底 timer → heartbeat → 报错。
 
 运行时可先验证（不用重刷）：
 
 ```bash
 echo timer > /sys/class/leds/<label>/trigger
+echo 500   > /sys/class/leds/<label>/delay_on
+echo 500   > /sys/class/leds/<label>/delay_off    # ← 灯从这里开始闪
 ```
 
 `<label>` 是 DTS 里的 `label`（本例 `LIGHT_BOARD_BLUE`），
 也是 `board.json` `led[].sysfs` 要填的名字。
 
-**判据**：`boards/ai-733/gates/dts-gate.sh` 对本仓产物要求 trigger ∈ {timer, heartbeat}；
-`refs/` 下的原厂真件不要求（它本来就该是 `default-on`）—— 同一份判据按 profile 切换，
-不是各写一套。
+**判据（三条，缺一条就回到"全绿但灯不闪"）**：
+
+1. `boards/ai-733/gates/dts-gate.sh`：产物 DTB 的 trigger ∈ {timer, heartbeat}；
+   `refs/` 下的原厂真件不要求（它本来就该是 `default-on`）—— 同一份判据按 profile 切换；
+2. `common/board-json-check.py`：`trigger = timer` 而 `delay_on/delay_off` 不是正数 → 红，
+   报错里写明"0/0 = 常亮"（自带 `--selftest`：带 delay 绿 / 不带红 / heartbeat 绿）；
+3. `common/image-gate.sh`：`led-blink.sh` / `.service` / enable 符号链接按通用注入判据核 sha 与权限。
+
+> 前两条在**读我们自己的声明**（DTB 文本、JSON 字段），第三条才碰到"件真的在镜像里"。
+> 灯的物理状态没有任何离线判据能看 —— 所以第 1、2 条必须把"声明不成立"变成红，
+> 让机器至少能拦住"写了但不成立"这一类。详见 [10](10-声明得对不等于机器上真发生.md)。
 
 ## ② NPU `core_mask` 钉错：静默超时死循环
 
