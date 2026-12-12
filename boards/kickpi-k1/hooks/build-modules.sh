@@ -212,7 +212,30 @@ if [[ -n "$WIFI_SRC" ]]; then
         [[ "$GOT" == "$WIFI_PIN" ]] || { echo "✗ 上游基线不符：期望 $WIFI_PIN 实得 $GOT"; exit 1; }
         echo "  ✓ 上游基线钉死 ${WIFI_PIN:0:10}（$(git -C "$WD" log -1 --format=%ad --date=short)）"
     else
-        cp -a "$WIFI_SRC" "$WD"
+        # 本地源码包：**必须解包成目录**。
+        # 合仓后第一次真跑（K1 整机 run 48949573841）就栽在这一行：
+        # 原写法 cp -a "$WIFI_SRC" "$WD" 把 tar.gz 复制成名为 wifi 的【文件】，
+        # 于是 cd "$WD" 报 "Not a directory"，git apply 连跑的机会都没有。
+        # 这段分支是合仓时新接出来的 —— 旧仓 lyw-kf/build-k1-fnos.sh 从不传第三个参数，
+        # 所以它从未被执行过，"从没跑过的分支"等于"没写"。
+        mkdir -p "$WD"
+        case "$WIFI_SRC" in
+            *.tar.gz|*.tgz) tar -xzf "$WIFI_SRC" -C "$WD" ;;
+            *.tar.xz)       tar -xJf "$WIFI_SRC" -C "$WD" ;;
+            *.tar.bz2)      tar -xjf "$WIFI_SRC" -C "$WD" ;;
+            *.tar)          tar -xf  "$WIFI_SRC" -C "$WD" ;;
+            *)
+                if [[ -d "$WIFI_SRC" ]]; then
+                    cp -a "$WIFI_SRC/." "$WD"/
+                else
+                    echo "✗ 源码既不是可识别的压缩包也不是目录：$WIFI_SRC"; exit 1
+                fi ;;
+        esac
+        # 解包"成功"不等于解出了源码（空包 / 层级不对都会静默通过），逐层断言。
+        [[ -d "$WD" ]] || { echo "✗ 解包后 $WD 不是目录"; exit 1; }
+        [[ -f "$WD/Makefile" ]] \
+            || { echo "✗ 解包后 $WD 里没有 Makefile（包层级不对？期望顶层就是驱动树）"; exit 1; }
+        echo "  ✓ 已解包仓内源码包（$(find "$WD" -type f | wc -l) 个文件）"
     fi
     # 必须转成绝对路径：下面 git apply 是在 ( cd "$WD" && … ) 里跑的，
     # 相对路径会被解析到 wifi 源码目录下 → 补丁打不开（6 次 CI 都在这里静默失败，
@@ -224,10 +247,23 @@ if [[ -n "$WIFI_SRC" ]]; then
     if [[ ! -f "$PATCH" ]]; then
         echo "✗ 缺少 patches/wifi-6.18-port.patch（SWT6621S 三模块无法产出）"; exit 1
     fi
-    if ( cd "$WD" && git apply "$PATCH" ); then
-        echo "  ✓ 已应用 6.18 移植补丁"
+    # 补丁只允许落在两种「已知状态」之一，其余一律红：
+    #   (a) 源码是上游原样 → 正向 apply 成功；
+    #   (b) 源码包已含该补丁 → 反向 apply 校验成功（说明它确实等于「上游基线 + 本补丁」）。
+    # 为什么要有 (b)：仓内 tar 是**已打好补丁的成品源码**，因为设备端 OTA 自愈
+    # （modules/ota/modules-ensure.sh）直接 tar 解包就 make —— 设备上不能假设有 git/patch。
+    # 所以"补丁已在包里"是设计状态，不是错误；但必须当场证明，不能靠"apply 失败就跳过"
+    # 那种写法（那会把"包被换成了别的版本"一起放过去，SWT6621S 三模块静默消失）。
+    if ( cd "$WD" && git apply --check "$PATCH" ) 2>/dev/null; then
+        ( cd "$WD" && git apply "$PATCH" ) \
+            || { echo "✗ wifi-6.18-port.patch 应用失败"; exit 1; }
+        echo "  ✓ 已应用 6.18 移植补丁（源码为上游原样）"
+    elif ( cd "$WD" && git apply -R --check "$PATCH" ) 2>/dev/null; then
+        echo "  · 源码包已含 6.18 移植补丁（反向校验通过 = 与「上游基线+补丁」一致），不再重复施加"
     else
-        echo "✗ wifi-6.18-port.patch 应用失败（源码版本不同）→ SWT6621S 三模块不会产出"; exit 1
+        echo "✗ wifi-6.18-port.patch 既不适用也不可撤（源码版本不符）→ SWT6621S 三模块不会产出"
+        ( cd "$WD" && git apply --check --verbose "$PATCH" ) 2>&1 | tail -20 || true
+        exit 1
     fi
     MKLOG="$WORK/wifi-make.log"
     if make "${MAKEFLAGS_COMMON[@]}" M="$WD" \

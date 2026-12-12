@@ -1,9 +1,43 @@
-wifi-src.tar.gz 来源（不要手改，按下面重新生成）：
-  上游: https://github.com/retro98boy/seekwave-swt6621s  (clone --depth 1，2026-10-13 取)
-  补丁: patches/wifi-6.18-port.patch（本仓）
-  生成:
-    git clone --depth 1 https://github.com/retro98boy/seekwave-swt6621s /tmp/sw
-    ( cd /tmp/sw && git apply <本仓>/patches/wifi-6.18-port.patch )
-    tar czf modules/wifi-src.tar.gz --exclude=.git -C /tmp/sw .
-  内容: 45 个 .c / 4.4 MB 解包，2.2 MB 压缩；产出 swt6621s_wifi.ko / skw_sdio_lite.ko / skwbt.ko
-  实机验证(H88K, 6.18.18.c1145-trim, 原生 gcc): 编译 67s，三件 vermagic 全部匹配
+wifi-src.tar.gz 来源与重新生成（不要手改，按下面命令重打）
+================================================================
+
+上游 : https://github.com/retro98boy/seekwave-swt6621s
+       （GitHub 上以 .../swt6621s-archived 访问会 301 到同一仓，提交集相同）
+钉住 : 5c75f4329c3d4e8e03e81bda1b68d0d678dd81fe
+       "skw: stop flooding the kernel log at error level"
+       钉住理由见 hooks/build-modules.sh：上游 2026-10-27 起自己加 compat 层，
+       改了 swk_cfg80211.c / skw_core.c / swtbt4l/*，本仓补丁的 hunk 全部打不上。
+       钉在「补丁制作时的基线」上，等价于验证过的形态。
+补丁 : patches/wifi-6.18-port.patch（本仓）—— 已【打进包里】，见「状态」一节
+指纹 : sha256 = 8399782fadd6e09520a626e9d4ec26259e3bced98c54434df15a7b64c083e29c
+
+状态（重要，改了要同步改文档）
+------------------------------
+包内源码 = 「上游钉住基线 + 本仓补丁」的成品。
+理由：设备端 OTA 自愈（modules/ota/modules-ensure.sh）解包就 make，
+     设备上不能假设有 git / patch。
+校验：`git apply -R --check patches/wifi-6.18-port.patch` 在解包目录里必须成功
+     —— 反向能撤，才证明「包 == 基线 + 补丁」。CI 每次构建都做这个断言。
+
+重新生成（可复现：同样输入 → 同样 sha256）
+------------------------------------------
+  BASE=<本仓>/boards/kickpi-k1
+  git clone https://github.com/retro98boy/seekwave-swt6621s /tmp/sw
+  git -C /tmp/sw archive --format=tar 5c75f4329c3d4e8e03e81bda1b68d0d678dd81fe -o /tmp/base.tar
+  rm -rf /tmp/w && mkdir -p /tmp/w && tar -xf /tmp/base.tar -C /tmp/w
+  ( cd /tmp/w && git apply "$BASE/patches/wifi-6.18-port.patch" )
+  ( cd /tmp/w && tar --sort=name --mtime='2026-10-27 00:00:00Z' \
+        --owner=0 --group=0 --numeric-owner -cf - . | gzip -n -9 ) > "$BASE/modules/wifi-src.tar.gz"
+
+  · 不用 `git clone --depth 1`：浅克隆 checkout 不了旧提交（钉不住基线）。
+  · 用 git archive 而不是打包工作区：只有 archive 能保证「文件集由提交决定」，
+    工作区里多一个临时文件就会混进产物。
+  · 固定 --mtime/--sort/--owner + gzip -n：让 sha256 只由「提交 + 补丁」决定，
+    否则每次重打指纹都变，指纹就不能当断言用了。
+  · 不要 --exclude 各种目录：上一版排了 .github/ci/debian/Documentation，
+    顺手把 drivers/*/README.md 也一起排掉了（--exclude 是全文匹配，不是只排顶层）。
+    只排 .git。
+
+内容 : 131 个文件（116 drivers / 23 firmware / 5 include / Makefile / dkms.conf），
+       解包 4.4 MB，压缩 2.1 MB；产出 swt6621s_wifi.ko / skw_sdio_lite.ko / skwbt.ko
+实机 : H88K，内核 6.18.18.c1145-trim，原生 gcc —— 编译 67s，三件 vermagic 全部匹配

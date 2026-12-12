@@ -11,6 +11,8 @@
 #   ② 存量系统在线修复件必须在位、语法正确、且真被装配（查 hooks 的 install 行）
 #   ③ 预编 .ko 的 vermagic 必须是官方基镜像口径（写死 c951 会在基镜像升级后误杀）
 #   ④ 默认路径必须离线可复现（wifi 源码用仓内 tar；git clone 只能是显式传 URL 的回退）
+#   ⑤ 已废弃件不得回归
+#   ⑥ 传进 build-modules.sh 的源码包必须真被当成包处理（解包 + 目录断言 + 补丁状态二分）
 #==========================================================================
 set -u
 EMMC_UUID="614e0000-0000-4b53-8000-1d28000054a9"
@@ -75,6 +77,35 @@ if grep -q 'modules/wifi-src.tar.gz' "$BD/hooks/pre-build.sh" 2>/dev/null \
     good "默认路径离线（pre-build.sh → modules/wifi-src.tar.gz）"
 else
     bad "默认路径不是仓内 wifi 源码包：pre-build.sh 未指向 modules/wifi-src.tar.gz 或该包缺失"
+fi
+
+# ⑥ 传到 build-modules.sh 的「源码包」必须真的被当成包处理 ────────────────
+# 2026-12-12 K1 整机 run 48949573841：pre-build.sh 传的是 tar.gz，build-modules.sh 却
+# cp -a 成文件 → `cd: Not a directory` → 补丁没打、三模块没产出。
+# 判据漏在"上游"：④ 只断言「pre-build.sh 指向 tar 包」，没断言「下游把 tar 当包对付」。
+# 这里补的是**跨文件的形状检查**（三步都得在）；行为正确性由 CI 整机 run 兜底 ——
+# 静态判据能证明"代码里有解包动作"，证明不了"解出来是对的"，别把它当行为测试用。
+BM="$BD/hooks/build-modules.sh"
+shape_ok=1
+grep -q 'tar -xzf' "$BM" 2>/dev/null || { bad "build-modules.sh 没有 tar -xzf 解包分支（仓内源码包会被 cp 成文件）"; shape_ok=0; }
+grep -q 'git apply -R --check' "$BM" 2>/dev/null || { bad "build-modules.sh 没有「补丁已含」的反向校验（无法区分『已打补丁』与『版本不符』）"; shape_ok=0; }
+grep -q '\[\[ -d "\$WD" \]\]' "$BM" 2>/dev/null || { bad "build-modules.sh 解包后没断言 \$WD 是目录"; shape_ok=0; }
+if awk '/cp -a "\$WIFI_SRC" "\$WD"[[:space:]]*$/ && $0 !~ /^[[:space:]]*#/ {found=1} END{exit !found}' "$BM"; then
+    bad "build-modules.sh 仍把 \$WIFI_SRC 直接 cp -a 到 \$WD（tar 包会变成文件）"; shape_ok=0
+fi
+[[ $shape_ok -eq 1 ]] && good "仓内源码包按包处理（解包 + 目录断言 + 补丁状态二分）"
+
+# ⑦ 源码包指纹必须与 modules/SHA256SUMS 对得上 ────────────────────────────
+# 包是 2 MB 二进制，"看起来没问题"永远不是判据。换了包却不更新指纹 = 静默换基线，
+# 而这恰恰是上一版 tar 的病（ORIGIN 里只写「2026-10-13 取」，等于没钉）。
+if [[ -f "$BD/modules/SHA256SUMS" ]]; then
+    if ( cd "$BD/modules" && sha256sum -c SHA256SUMS >/dev/null 2>&1 ); then
+        good "源码包指纹与 modules/SHA256SUMS 一致"
+    else
+        bad "源码包指纹不符（换了包要同步 modules/SHA256SUMS 与 modules/src/WIFI-SRC-ORIGIN.txt）"
+    fi
+else
+    bad "缺 modules/SHA256SUMS（源码包无指纹 = 无法判断是否被换过）"
 fi
 # 钩子引用的板内件必须真的在板根（不是 hooks/ 下）。
 # run #21：build-modules.sh 里写 $(dirname "$0")/modules/src/maxio.c（= hooks/modules/…），

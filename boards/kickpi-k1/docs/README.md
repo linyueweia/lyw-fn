@@ -16,10 +16,10 @@
 |---|---|
 | `dts/rk3568-kickpi-k1.dts`、`dts/r5s-media-allowlist.txt` | 板级 DTS 源 + 媒体簇对标例外清单 |
 | `assets/` | `fnos-fix-log-errors.sh`、`kickpi-k1-load-modules`、`zz-kickpi-k1-modules`、日志采集件（service/timer） |
-| `modules/` | `modules/src/maxio.c`、`wifi-src.tar.gz`、`firmware/`（15 个 SWT6621S_*）、`ota/`（自愈单元与脚本） |
+| `modules/` | `modules/src/maxio.c`、`wifi-src.tar.gz`（**上游钉住基线 + 本板补丁的成品**，见 `modules/src/WIFI-SRC-ORIGIN.txt`；指纹在 `modules/SHA256SUMS`）、`firmware/`（15 个 SWT6621S_*）、`ota/`（自愈单元与脚本） |
 | `patches/wifi-6.18-port.patch` | WiFi 驱动 6.18 移植补丁 |
 | `gates/dts-gate.sh` | DTB 门禁**唯一入口**，内部依次跑 `dts-net.sh`（网口）+ `dts-media.sh`（媒体簇） |
-| `gates/static.sh` | 板级静态判据（EEE 保持官方默认 / 存量修复件真被装 / .ko vermagic / 默认离线） |
+| `gates/static.sh` | 板级静态判据（EEE 保持官方默认 / 存量修复件真被装 / .ko vermagic / 默认离线 / 源码包按包处理 + 指纹） |
 | `gates/bootchain.sh` | **镜像侧六环引导链**（契约 `[gates].image_extra`，由 `common/image-gate.sh` ⑥ 调用） |
 | `gates/fit-resign.py`、`gates/patch-uboot-boot-targets.py`、`gates/dtb-soc-consistency.py` | FIT 重签 / boot_targets 补丁 / SoC 一致性 |
 | `refs/` | 本板 DTB 产物 + 官方 R5S 参照件 |
