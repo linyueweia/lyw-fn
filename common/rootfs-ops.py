@@ -48,8 +48,17 @@ def canon(u: str) -> str:
 
 
 def unit_files(root: str, u: str) -> list:
-    """该服务在镜像里**原生**存在的位置（unit 三路径 + SysV 脚本）；已 masked 的不算。"""
+    """该服务在镜像里**原生**存在的位置（unit 三路径 + SysV 脚本）；已 masked 的不算。
+
+    已经写 /dev/null 链的，连 SysV 脚本也不再算「存在」——
+    systemd 看到 `etc/systemd/system/<x>.service → /dev/null` 就不会再让
+    systemd-sysv-generator 现场生成同名单元。少了这一条，重复 mask 会把
+    已 masked 的 SysV 服务判成「新出现的服务」，自证永远过不了（Linux 上必现，
+    Windows 因为建不了 symlink 反而看不出来 —— 这正是负例自测存在的理由）。
+    """
     c = canon(u)
+    if os.path.islink(os.path.join(root, "etc/systemd/system", c)):
+        return []
     out = []
     for d in UNIT_DIRS:
         p = os.path.join(root, d, c)
@@ -68,6 +77,11 @@ def unit_exists(root: str, u: str) -> bool:
 def cmd_mask(a) -> int:
     masked, skipped = [], []
     for u in [x for x in a.mask.split(",") if x]:
+        dst0 = os.path.join(a.root, "etc/systemd/system", canon(u))
+        # 已经 mask 过（重复装配/增量构建）：算已完成，别报成「不在镜像里」
+        if os.path.islink(dst0) and os.readlink(dst0) == "/dev/null":
+            masked.append(canon(u))
+            continue
         if unit_exists(a.root, u):
             os.makedirs(os.path.join(a.root, "etc/systemd/system"), exist_ok=True)
             # 链名必须是**完整单元名**（exim4 → exim4.service），否则 systemd 不认这条 mask
