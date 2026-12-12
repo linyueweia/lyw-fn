@@ -54,13 +54,29 @@ def check_tree(root):
     if not os.path.isfile(lib):
         return ["缺 common/lib/need-root.sh（提权实现本身没了，其余判据无从谈起）"], notes
 
+    # 扫两类「会用到 root 的入口」：
+    #   ① common/*.sh —— 共享装配/门禁（自己提权，或声明 caller）
+    #   ② boards/*/gates/*.sh —— 板级镜像侧判据（[gates].image_extra 等），由
+    #      image-gate.sh 在已提权的上下文里调用。
+    # 为什么必须把 ② 也纳进来：2026-12-12 把 K1 的六环引导链（losetup + mount）搬进
+    # boards/kickpi-k1/gates/bootchain.sh 时，这条判据只扫 common/ —— 板级 gate 里
+    # 裸用 losetup 照样全绿，「需要 root 的入口必须交代清楚」这条就从旁边溜过去了。
+    targets = []
     cdir = os.path.join(root, "common")
     for name in sorted(os.listdir(cdir)):
-        if not name.endswith(".sh"):
+        if name.endswith(".sh") and os.path.isfile(os.path.join(cdir, name)):
+            targets.append((name, os.path.join(cdir, name)))
+    bdir = os.path.join(root, "boards")
+    for bd in (sorted(os.listdir(bdir)) if os.path.isdir(bdir) else []):
+        gdir = os.path.join(bdir, bd, "gates")
+        if not os.path.isdir(gdir):
             continue
-        path = os.path.join(cdir, name)
-        if not os.path.isfile(path):
-            continue
+        for name in sorted(os.listdir(gdir)):
+            if name.endswith(".sh") and os.path.isfile(os.path.join(gdir, name)):
+                targets.append(("boards/%s/gates/%s" % (bd, name),
+                                os.path.join(gdir, name)))
+
+    for label, path in targets:
         text = io.open(path, encoding="utf-8", errors="replace", newline="").read()
         code = code_lines(path)
         needs_root = [(n, t) for n, t in code if any(k in t for k in NEED)]
@@ -68,7 +84,7 @@ def check_tree(root):
             continue
 
         if GUARD.search(text):
-            notes.append("%s：声明了 root-guard: caller，跳过（提权由调用方负责）" % name)
+            notes.append("%s：声明了 root-guard: caller，跳过（提权由调用方负责）" % label)
             continue
 
         if "need-root.sh" not in text or "need_root " not in text:
@@ -76,7 +92,7 @@ def check_tree(root):
                 "%s 用到 %s（需要 root），但既没有 source common/lib/need-root.sh 并调用 "
                 "need_root \"$@\"，也没有声明 `# root-guard: caller`\n"
                 "     首个需要 root 的行：%d: %s"
-                % (name, "/".join(k.strip() for k in NEED if any(k in t for _, t in needs_root)),
+                % (label, "/".join(k.strip() for k in NEED if any(k in t for _, t in needs_root)),
                    needs_root[0][0], needs_root[0][1].strip())
             )
             continue
@@ -103,18 +119,18 @@ def check_tree(root):
                 "%s 有 shift 解析（第 %d 行起），但 need_root 拿的不是原始参数 —— "
                 "必须写成 need_root \"${ORIG_ARGS[@]}\"，并在开头存 ORIG_ARGS=(\"$@\")；"
                 "否则重启后脚本没有任何参数，表现为「参数明明写对了却报用法」"
-                % (name, shifts[0][0])
+                % (label, shifts[0][0])
             )
             continue
 
         if sel_line is not None and call_line is not None and sel_line > call_line:
             errs.append(
                 "%s 的 --selftest 提前退出在第 %d 行，晚于提权（第 %d 行）—— "
-                "自测会先要 sudo，CI 的 gate 作业从此卡在权限上" % (name, sel_line, call_line)
+                "自测会先要 sudo，CI 的 gate 作业从此卡在权限上" % (label, sel_line, call_line)
             )
         else:
             notes.append("%s：用到 %s，已自备提权（第 %d 行）%s" % (
-                name,
+                label,
                 "/".join(k.strip() for k in NEED if any(k in t for _, t in needs_root)),
                 call_line or 0,
                 "，自测在提权之前（第 %d 行）" % sel_line if sel_line else "，无自测分支",
@@ -202,6 +218,17 @@ def selftest():
        'if [[ "$*" == *--selftest* ]]; then echo t; exit 0; fi\n' + HOOK)
     e, _ = check_tree(t)
     (sp if not e else sf)("--selftest 在提权之前 → 绿")
+    shutil.rmtree(t, ignore_errors=True)
+
+    # ⑧ 负例：板级镜像侧判据裸用 losetup（boards/*/gates/ 曾经不在这条判据的视野里）
+    t = fresh()
+    os.makedirs(os.path.join(t, "boards", "b1", "gates"), exist_ok=True)
+    os.makedirs(os.path.join(t, "common", "lib"), exist_ok=True)
+    io.open(os.path.join(t, "common", "lib", "need-root.sh"), "w", encoding="utf-8").write("# stub\n")
+    io.open(os.path.join(t, "boards", "b1", "gates", "g.sh"), "w",
+            encoding="utf-8", newline="\n").write("#!/usr/bin/env bash\n" + MOUNTY)
+    e, _ = check_tree(t)
+    (sp if e else sf)("板级 gate 裸用 losetup → 红（扫描范围要覆盖 boards/*/gates/）")
     shutil.rmtree(t, ignore_errors=True)
 
     print()

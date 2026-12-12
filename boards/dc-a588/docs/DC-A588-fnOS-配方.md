@@ -72,15 +72,15 @@ GPT：p1 BOOT ext4 @LBA65536 380MiB / p2 rootfs；uboot 区 = RKNS@0x8000 + FIT@
 
 ## 四、门禁（CI 逐条断言）
 
-DTB 层 `tools/verify-a588-dts.sh`：身份 / 无 bootargs / uart2 + 无 fiq /
+DTB 层 `gates/dts-gate.sh`：身份 / 无 bootargs / uart2 + 无 fiq /
 WiFi PCIe 三件套 / GPU valhall-csf / NPU 三核三 MMU / 媒体 6 兼容串 /
 vop+hdmi0+hdmi1+hdmirx / 显示链 endpoint / gmac0 rgmii-rxid+tx_delay+EEE /
 RTL8111 口 / eMMC hs400es / sdmmc / USB3 host / PMIC 断电 / RTC / es8388 /
 无 /memory / console-rootfs-gate。
-镜像层 `tools/verify-image.sh`：GPT + RKNS + FIT + u-boot 载荷逐字节 /
+镜像层 `common/image-gate.sh`：GPT + RKNS + FIT + u-boot 载荷逐字节 /
 DTB 逐字节 + 门禁 / fnEnv 三键 / boot.scr / 无 extlinux / board.json 判据 /
 p2 rootfs 魔数 / OS 层 mask 与两件系统服务 enable 自证。
-CI 前置 `tools/tests/board-json-check-test.sh`（1 正例 + 6 负例，秒级，
+CI 前置 `tools/verify-all.sh` 里的 board.json 逐板判据（1 正例 + 6 负例，秒级，
 hk 同款步骤位置）：判据必须能拦红，否则等于没有判据——hk 的 fan 段就是这样丢的。
 
 ## 五、实机验收命令（上板直接跑）
@@ -120,7 +120,7 @@ hk 配方里四件 OS/板级层的东西，GF 全部按 hk 模式移植（判定
 | 3 | MAC 稳定件 | h88k-set-mac（r8169×2 + GMAC 无出厂 MAC） | dc-a588-set-mac（r8169 + dwmac_rk） | 真件 DTB ethernet@fe1b0000 无 mac-address 属性，与 hk 教训同源 |
 | 4 | NPU 钉死件 | 钉 NPU_CORE_0（官方 T6 DTB 只开 core0） | 钉 **NPU_CORE_ALL**（本仓 DTB 三核全开） | rknnlite 默认 AUTO 随机选核；两板 DTB 意图不同故钉值不同 |
 
-判据单一真源：tools/board-json-check.py（构建期与镜像自证共用同一份代码，
+判据单一真源：common/board-json-check.py（构建期与镜像自证共用同一份代码，
 hk 历史事故：内联副本与 assets 并存 → CI 落地缺段 → 服务每开机 failed）。
 
 ## 八、CI 事故记录（2026-11-30 晚，两仓三败，全部定位）

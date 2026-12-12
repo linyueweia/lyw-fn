@@ -5,9 +5,9 @@ fnOS 硬件真值来自已在本板成功启动的第三方固件；其余文件
 | 文件 | 来源 | 用途 |
 |---|---|---|
 | `rk3588-ai-733-fnos-hardware-truth.dtb` | 能启动的 fnOS 6.18.18 固件提取树 | **硬件事实最高仲裁真值**：身份/关键节点/物理基址/status；`dts/rk3588-ai-733.dts` 即此树 |
-| `rk3588-ai-733-vendor.dtb` | `vendor/dts/boot-fdt.dtb` | vendor-6.1 骨架与历史旁证，非身份真值 |
+| `rk3588-ai-733-vendor.dtb` | vendor 包内 `boot-fdt.dtb` | vendor-6.1 骨架与历史旁证，非身份真值 |
 | `rk3588-ai-733-vendor.dts` | 上述 DTB 反编译 | 便于 grep 节点，不作为编译输入 |
-| `rk3588-ai-733-armbian.dtb` | `armbian/dts/rk3588-ai-733.dtb` | 旁证 |
+| `rk3588-ai-733-armbian.dtb` | armbian 包内 `rk3588-ai-733.dtb` | 旁证 |
 | `rk3588-ai-733-armbian.dts` | 上述 DTB 反编译 | 旁证文本 |
 | `fnos-boot/boot.cmd` | 官方基镜像 p1 `/boot.cmd`（4724 B） | **引导契约真值**：读 `fnEnv.txt`、`root=PARTUUID(p2)`、内核名来自 `kernelfile` |
 | `fnos-boot/boot.scr` | 官方基镜像 p1 `/boot.scr`（4796 B legacy uImage） | 判据输入：`common/bootscr-parse.py` 直接从它解析契约，防止再被旧文档带偏 |
@@ -33,5 +33,5 @@ fnOS 硬件真值来自已在本板成功启动的第三方固件；其余文件
 - 硬件事实：PCIe×2 okay / ×1 disabled、双 GMAC disabled、mcu_s105、各 i2c/串口/USB/PWM
   物理基址与 status、WiFi=AP6398S SDIO、loader=ddr-v1.18-9fa84341ce。
 - `console=ttyS2,1500000` + `earlycon`（本线 fnOS 6.18 headless，与 AI-II 的 6.1 fiq 线刻意不同）。
-- `tools/hardware-truth-gate.py` 做硬件事实子集交叉验证（关键节点存在性/物理基址/status），
+- `gates/hardware-truth-gate.py` 做硬件事实子集交叉验证（关键节点存在性/物理基址/status），
   逐属性全等审计仍以 vendor.dtb 原厂取证件为地面真相——取证件保持原样不作改写。

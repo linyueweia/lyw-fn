@@ -7,7 +7,7 @@
 
 | # | 现象 | 根因 | 修复 | 验收判据 |
 |---|------|------|------|----------|
-| 1 | 刷 eMMC 后上电停在 SPL，没有任何启动迹象 | 就地改写 FIT 内 u-boot 负载的 `boot_targets` 却没重算 sha256 | `tools/fit-resign.py` 重签 + 构建期硬门禁 + 验证环 | `python tools/fit-resign.py <img>` 输出 `总计 8 个 image 节点，0 个异常` |
+| 1 | 刷 eMMC 后上电停在 SPL，没有任何启动迹象 | 就地改写 FIT 内 u-boot 负载的 `boot_targets` 却没重算 sha256 | `gates/fit-resign.py` 重签 + 构建期硬门禁 + 验证环 | `python gates/fit-resign.py <img>` 输出 `总计 8 个 image 节点，0 个异常` |
 | 2 | 在线更新后双网口彻底起不来 | 更新装了新内核，板级 .ko 只在旧内核目录、开机单元写死 release | 模块跟着内核走（postinst 钩子 + 开机自愈，不钉内核） | **✅ 已实测验证 2026-10-12 18:52**：更新装 c1145 → 钩子自动编出 maxio → `MAE0621A READY` ×2、`Link is Up`（见 §2.1） |
 | 3 | TF 卡与 eMMC 同镜像并存可能串盘 | 仓库自造 `extlinux.conf` 静态写死 `root=PARTUUID=`，值继承自基镜像、所有产物相同 | 改回飞牛官方 boot.scr 链路（`part uuid` 现场取） | `boot.cmd` 含 `part uuid`、镜像内**不存在** `extlinux/extlinux.conf` |
 | 4 | Windows 看不见移动硬盘里的资料 | 硬盘是 ext4，Windows 无 ext4 驱动（硬件没坏） | 用仓库 `tools/offline-read/` 直读（管理员权限，免装驱动） | 能列出根目录并拷出文件 |
@@ -43,7 +43,7 @@ SPL: failed to boot from all boot devices
 
 ### 根因
 
-提交 `c2cd993`（2026-10-12）新增 `tools/patch-uboot-boot-targets.py`，
+提交 `c2cd993`（2026-10-12）新增 `gates/patch-uboot-boot-targets.py`，
 `build-k1-fnos.sh` 步骤 2b 调用它，把 FIT 内 **u-boot 负载**里的
 
 ```
@@ -67,8 +67,8 @@ boot_targets=mmc1 mmc0 usb nvme scsi pxe dhcp spi     （补丁后，等长 13 �
    ```
 3. FIT 自校验脚本（已入库）：
    ```bash
-   python tools/fit-resign.py C:/path/to/image.img          # 只校验
-   python tools/fit-resign.py --fix C:/path/to/image.img    # 重签并复核
+   python gates/fit-resign.py C:/path/to/image.img          # 只校验
+   python gates/fit-resign.py --fix C:/path/to/image.img    # 重签并复核
    ```
    输出示例：`总计 8 个 image 节点，0 个异常`。
 
@@ -83,7 +83,7 @@ boot_targets=mmc1 mmc0 usb nvme scsi pxe dhcp spi     （补丁后，等长 13 �
 
 ### 修复与门禁
 
-- 新增 `tools/fit-resign.py`：`--verify` / `--fix`（32 字节等长重写，FDT 布局不变，
+- 新增 `gates/fit-resign.py`：`--verify` / `--fix`（32 字节等长重写，FDT 布局不变，
   写完自动复核；重签前把 FDT 备份为 `<镜像>.img.fitbak`）。
 - `build-k1-fnos.sh` 新增 **2c**：步骤 2b 改完 FIT 内负载后强制 `--fix` + `--verify`，
   校验不过直接 `fail` 构建失败。
@@ -127,7 +127,7 @@ TF 卡系统功能全部正常，点飞牛「在线更新」之后，双千兆�
 
 | 文件 | 作用 |
 |------|------|
-| `assets/kickpi-k1-build-modules.sh` | 对**指定内核**本机重编 4 个模块，装进 `/usr/lib/modules/<该内核>/updates/kickpi-k1/`；幂等（已有可用 .ko 就跳过）、vermagic 不符不安装、失败不破坏既有 .ko、全程记 `/var/log/kickpi-k1-modules.log`。**注意：2026-10-27 整理后本脚本已删除，编译逻辑并入 `modules/ota/modules-ensure.sh`（可传内核 release），本条只作历史记录** |
+| kickpi-k1-build-modules.sh（已删） | 对**指定内核**本机重编 4 个模块，装进 `/usr/lib/modules/<该内核>/updates/kickpi-k1/`；幂等（已有可用 .ko 就跳过）、vermagic 不符不安装、失败不破坏既有 .ko、全程记 `/var/log/kickpi-k1-modules.log`。**注意：2026-10-27 整理后本脚本已删除，编译逻辑并入 `modules/ota/modules-ensure.sh`（可传内核 release），本条只作历史记录** |
 | `assets/zz-kickpi-k1-modules` → `/etc/kernel/postinst.d/` | 每装一个新内核自动触发上面对该内核的构建；头文件没到位就写 `/var/lib/kickpi-k1/needs-build-<rel>` 标记，开机补编 |
 | `assets/kickpi-k1-load-modules` + `kickpi-k1-modules.service` | 加载与自检一律按 `uname -r` 定位，不再写死 release |
 | `build-k1-fnos.sh` 注入 | 把源码放进 `/usr/src/kickpi-k1-modules/`（`maxio.c` + `wifi-src.tar.gz`，即已打 `patches/wifi-6.18-port.patch` 的 SWT6621S 树；2026-10-27 起唯一目录） |
@@ -188,7 +188,7 @@ grep -E "maxio|kickpi" /var/log/kickpi-k1-modules.log
 随内核一起更新；我们这次自编 SWT6621S 在新内核上编译失败，但**不影响任何功能**
 （官方那份已在，`lsmod` 里 `swt6621s_wifi`/`skwbt` 正常加载）。
 
-**据此改进 `assets/kickpi-k1-build-modules.sh`（本次提交；该脚本 2026-10-27 已并入 `modules/ota/modules-ensure.sh`，下文为历史记录）**：
+**据此改进 kickpi-k1-build-modules.sh（已删）（本次提交；该脚本 2026-10-27 已并入 `modules/ota/modules-ensure.sh`，下文为历史记录）**：
 1. 先探测官方 seekwave，有就跳过自编（不再在新内核上做无谓且易失败的编译）；
 2. 编译失败时抽取真正的 `error:` 行（此前只看到 make 的 `Error 1` 收尾，真错误被 warning 淹没）；
 3. 结果断言改为「**maxio 必须就位**」（网口硬依赖），WiFi 只要官方/自编有其一即可；
@@ -397,7 +397,7 @@ python tools/offline-read/btrfs_dump.py list    \\.\PhysicalDrive2 2 / 2
 python tools/offline-read/btrfs_dump.py extract \\.\PhysicalDrive2 2 D:\\dump /var/log /etc
 
 # 只看 FIT 哈希
-python tools/fit-resign.py C:/path/to/image.img
+python gates/fit-resign.py C:/path/to/image.img
 ```
 
 ### 坑
@@ -459,7 +459,7 @@ python tools/fit-resign.py C:/path/to/image.img
   # 飞牛端：8126 不涨 = 收案
   sudo ethtool -S end1 | grep phy_eee_wakeup_error
   ```
-- **固化的修复**：`assets/kickpi-k1-eee-off.sh` + `kickpi-k1-eee-off.service`（构建注入+自证）、
+- **固化的修复**：kickpi-k1-eee-off.sh（已删） + `kickpi-k1-eee-off.service`（构建注入+自证）、
   `verify-repo-static.sh` 静态门禁、PORTING §3.8 坑⑦、总表 #11。详见 PORTING §3.8。
 
 ---
@@ -472,7 +472,7 @@ python tools/fit-resign.py C:/path/to/image.img
 - **① EEE 回归（最要紧）**：`net-nosleep.service` = enabled+active、`power/control=on`，
   但 `ethtool --show-eee end0/end1` 仍是 **`enabled`** —— 说明"只在开机那一刻关一次"
   守不住：EEE 会随链路重新协商自己开回来。这也是 §6b 掉线故障的复发入口。
-  → 新增第二层：`assets/kickpi-k1-eee-dispatcher`（NetworkManager dispatcher，
+  → 新增第二层：kickpi-k1-eee-dispatcher（已删）（NetworkManager dispatcher，
   接口 up/换 IP 再关一次），构建期注入 + 自证。
 - **② `exim4.service` failed**：`Cannot open main log file "/var/log/exim4/mainlog":
   Permission denied: euid=0 egid=117`。本仓决策见 (3) 段：**未配置的 MTA 一律 mask**
@@ -594,7 +594,7 @@ fnOS 相册播放/预览视频（尤其 `IMG_*_1.MOV` 高帧率 iPhone 片）数
   ② `fdee0000` → `rockchip,vpu-encoder-v2` + `rockchip,disable-auto-freq`（节点名保留，
   `__symbols__` 的 `vepu = /video-codec@fdee0000` 引用不动）③ rkvdec 锁频 396/396/396/600 +
   `disable-auto-freq`、去 OPP 链接；rkvenc 去 OPP 链接。
-- 门禁：新增 `tools/verify-k1-media-dts.sh`（MEDIA-DTS GATE），由 `verify-repo-static.sh` 调用进 CI；
+- 门禁：新增 `gates/dts-media.sh`（MEDIA-DTS GATE），由 `verify-repo-static.sh` 调用进 CI；
   断言＝三类对齐 + 媒体单元齐全 + 反断言（不得回退成 `rk3568-vepu` / 孤串 `iommu-v2` / OPP 链接）。
 
 ### 验收（2026-10-19 16:3x，全部实测）
@@ -617,7 +617,7 @@ fnOS 相册播放/预览视频（尤其 `IMG_*_1.MOV` 高帧率 iPhone 片）数
 ## 7. 验收清单（每次改动后照做）
 
 1. `bash -n build-k1-fnos.sh verify-fnos-bootchain.sh` + `python -m py_compile tools/*.py`
-2. `python tools/fit-resign.py <产物镜像>` → `0 个异常`
+2. `python gates/fit-resign.py <产物镜像>` → `0 个异常`
 3. `EXPECT_MODULES=4 ./verify-fnos-bootchain.sh out/*.img` → ALL PASS
 4. 实机串口验收：
    - SPL：`config-1 OK` / `atf-1 sha256+ OK` / `u-boot sha256+ OK`（**没有** `sha256 error!`）

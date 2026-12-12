@@ -1,7 +1,7 @@
 # 仓库导览（lyw-kf）—— 每个文件一行说明
 
 > 目的：换人/换机接手时，先看这张表就知道"哪个文件是干什么的、被谁消费、能不能改"。
-> 2026-10-27 整理：删除第二套模块自愈链（`assets/kickpi-k1-build-modules.sh`、`/usr/src/kickpi-k1/`、
+> 2026-10-27 整理：删除第二套模块自愈链（kickpi-k1-build-modules.sh（已删）、`/usr/src/kickpi-k1/`、
 > 构建期 git clone 上游），自愈逻辑全仓只保留一套；新增官方 R5S 对标门禁与引导参数硬门禁。
 
 ## 一、交付入口（根目录，人直接跑）
@@ -21,9 +21,9 @@
 | 文件 | 作用 | 谁消费 | 可改？ |
 |---|---|---|---|
 | `dts/rk3568-kickpi-k1.dts` | 板级 DTS 源（自包含展开式，无 #include；媒体簇已对标官方 R5S） | `build-dtb.sh`、`verify-repo-static.sh` | 改完必须让 CI 重编 `dist/` |
-| `dist/rk3568-kickpi-k1.dtb` | **产物**：树内现编的 DTB（CI「只编 DTB」工作流自动回提交，不许手改） | `build-k1-fnos.sh`、全部 DT 门禁 | 手改无效，会被"dist 与 dts 现编逐字节一致"拦下 |
-| `dist/rk3568-nanopi-r5s-official.dtb` | **官方 R5S 参照件**（飞牛官方 R5S 固件里那份，sha256 `95d4f336…`），媒体簇对标基准 | `tools/r5s-media-parity.py` | 不要动 |
-| `dts/r5s-media-allowlist.txt` | 媒体簇对标**例外清单**（每条例外必须写理由与实机证据） | `tools/r5s-media-parity.py` | 只能新增有证据的条目 |
+| `refs/rk3568-kickpi-k1.dtb` | **产物**：树内现编的 DTB（CI「只编 DTB」工作流自动回提交，不许手改） | `build-k1-fnos.sh`、全部 DT 门禁 | 手改无效，会被"dist 与 dts 现编逐字节一致"拦下 |
+| `refs/rk3568-nanopi-r5s-official.dtb` | **官方 R5S 参照件**（飞牛官方 R5S 固件里那份，sha256 `95d4f336…`），媒体簇对标基准 | 契约 `[gates].parity`（`common/build-dtb.sh`） | 不要动 |
+| `dts/r5s-media-allowlist.txt` | 媒体簇对标**例外清单**（每条例外必须写理由与实机证据） | 契约 `[gates].parity`（`common/build-dtb.sh`） | 只能新增有证据的条目 |
 
 ## 三、模块与素材
 
@@ -53,14 +53,14 @@
 
 | 文件 | 拦什么 | 挂在哪 |
 |---|---|---|
-| `tools/verify-repo-static.sh` | 仓库静态门禁总入口：eMMC 劫持路径 / EEE 关闭件回归 / DTB 与 dts 一致 / 媒体簇对标 R5S / 媒体层 / 网口 DT / 废弃件回归 / 构建期联网 / 文档可执行位 | CI 第 11 步 |
-| `tools/r5s-media-parity.py` | 媒体簇（GPU/NPU/VPU/RGA/JPEGD/IEP/mpp-srv/IOMMU/OPP）与官方 R5S 逐节点逐属性对标；phandle 引用解析成目标节点名 | 静态门禁 + 「只编 DTB」流水线 |
-| `tools/verify-k1-net-dts.sh` | 网口 DT 五层坑（复位单持有 / clock parents / PHY 与 queue0 干净 / 无 realtek / 四延迟） | 静态门禁 + 六环 |
-| `tools/verify-k1-media-dts.sh` | 转码死机防回归（IOMMU 串形态 / vepu 命名 / rkvdec 锁频与去 OPP / 媒体单元齐全） | 静态门禁 + 「只编 DTB」 |
-| `tools/fit-resign.py` | FIT 内负载改动后的哈希校验/重签（不重签 SPL 必拒载） | 装配 2c + 六环 |
-| `tools/patch-uboot-boot-targets.py` | `boot_targets` 等长改写 + 断言（现役引导件本就 mmc 优先，退化为断言） | 装配 2b |
-| `tools/dtb-soc-consistency.py` | 与"树里某块 rk3568 参考板"的 compatible 首串对照（**仅提示**，不作判据） | `build-dtb.sh` |
-| `tools/tests/kf-boot-gate-test.sh` | 引导参数硬门禁单元测试（9 例：kernelfile 存在/大小/形态、cma 256M、悬空自动纠正） | CI 第 4 步（构建前，秒级） |
+| `gates/repo-static.sh` | 仓库静态门禁总入口：eMMC 劫持路径 / EEE 关闭件回归 / DTB 与 dts 一致 / 媒体簇对标 R5S / 媒体层 / 网口 DT / 废弃件回归 / 构建期联网 / 文档可执行位 | CI 第 11 步 |
+| 契约 `[gates].parity`（`common/build-dtb.sh`） | 媒体簇（GPU/NPU/VPU/RGA/JPEGD/IEP/mpp-srv/IOMMU/OPP）与官方 R5S 逐节点逐属性对标；phandle 引用解析成目标节点名 | 静态门禁 + 「只编 DTB」流水线 |
+| `gates/dts-net.sh` | 网口 DT 五层坑（复位单持有 / clock parents / PHY 与 queue0 干净 / 无 realtek / 四延迟） | 静态门禁 + 六环 |
+| `gates/dts-media.sh` | 转码死机防回归（IOMMU 串形态 / vepu 命名 / rkvdec 锁频与去 OPP / 媒体单元齐全） | 静态门禁 + 「只编 DTB」 |
+| `gates/fit-resign.py` | FIT 内负载改动后的哈希校验/重签（不重签 SPL 必拒载） | 装配 2c + 六环 |
+| `gates/patch-uboot-boot-targets.py` | `boot_targets` 等长改写 + 断言（现役引导件本就 mmc 优先，退化为断言） | 装配 2b |
+| `gates/dtb-soc-consistency.py` | 与"树里某块 rk3568 参考板"的 compatible 首串对照（**仅提示**，不作判据） | `build-dtb.sh` |
+| `common/image-gate.sh` + `gates/bootchain.sh`（kernelfile/CMA 硬断言已并入这两处） | 引导参数硬门禁单元测试（9 例：kernelfile 存在/大小/形态、cma 256M、悬空自动纠正） | CI 第 4 步（构建前，秒级） |
 | `tools/offline-read/` | Windows 免驱离线读盘（ext4 列举/提取、btrfs 列举/提取、原始盘对齐读） | 人（取证用） |
 
 ## 六、CI

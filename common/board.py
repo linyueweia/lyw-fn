@@ -260,6 +260,12 @@ def problems(bid, root=None):
     for gp in (g.get("repo") or []):
         if not os.path.isfile(os.path.join(bdir(bid, root), gp)):
             errs.append(f"[gates].repo 里的 {gp!r} 不存在")
+    # 镜像侧板级追加判据（由 common/image-gate.sh ⑥ 调用）。
+    # 声明了却不存在的后果比「没声明」更坏：image-gate 会 `bash "$BD/$EXTRA"` 直接
+    # 报 not found，而那种红看起来像镜像坏了（2026-12-12 K1 六环迁移时差点这么干）。
+    ie = g.get("image_extra")
+    if ie and not os.path.isfile(os.path.join(bdir(bid, root), ie)):
+        errs.append(f"[gates].image_extra={ie!r} 不存在")
 
     # ── 钩子：文件必须在 ────────────────────────────────────────────────
     for k, hp in (c.get("hooks") or {}).items():
@@ -438,6 +444,8 @@ dts = ["gates/dts-gate.sh"]
               sub('must_not_mask = ["pwm-fancontrol"]', ""))
         check("缺 DTS 判据", "badgate", "没验",
               sub('dts = ["gates/dts-gate.sh"]', "dts = []"))
+        check("image_extra 声明了但不存在", "badimgx", "image_extra",
+              sub("[gates]\ndts", '[gates]\nimage_extra = "gates/nope.sh"\ndts'))
         check("载荷偏移不是 17408", "badoff", "17408",
               sub("offset = 17408", "offset = 16384"))
 

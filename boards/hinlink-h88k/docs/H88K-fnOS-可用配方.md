@@ -40,8 +40,8 @@ fdtfile=rockchip/rk3588-hlink-h88k.dtb      # ← 官方 boot.cmd 就是从这�
 1. **DTB 缺 `/memory` 节点 = 上电全黑，串口/HDMI 都无输出**
    vendor dtsi 不带 memory，编译产物里 `device_type="memory"` 出现 0 次。
    判据：`strings dtb | grep -c 'memory@'` 旧为 0、新为 1。
-   现在改为 **数据源生成**：`dts/memory-banks.json`（板上 `tools/capture-memory.sh`
-   从 `/proc/device-tree/memory/reg` 采集）+ `tools/gen-memory-dtsi.py` 构建时生成，
+   现在改为 **数据源生成**：memory-banks.json（该方案未落地，未入库）（板上 capture-memory.sh（同上，未入库）
+   从 `/proc/device-tree/memory/reg` 采集）+ gen-memory-dtsi.py（同上，未入库） 构建时生成，
    DTS 里不写死容量。
 2. **u-boot 打点法**（没有串口也能定位）：脚本每阶段往 eMMC 空白扇区写一个字节标记
    `mw.b ${tr} 0xNN 512; mmc write ${tr} <blk> 1`，回来 `dd` 读。实测序列：
@@ -55,7 +55,7 @@ fdtfile=rockchip/rk3588-hlink-h88k.dtb      # ← 官方 boot.cmd 就是从这�
    少这一个 = 只认到一块 RTL8125，另一口有灯不通。
 5. **三个网口都没有出厂 MAC**：两块 RTL8125B 无 EEPROM、RK3588 GMAC 读不到 efuse MAC。
    内核每次开机随机 → DHCP 每次发新租约（实测 IP 从 .28 漂到 .31）。
-   修法：`assets/h88k/h88k-set-mac.sh` 按 **SoC serial-number + 设备路径** 派生 `02:` 本地管理 MAC，
+   修法：`assets/h88k-set-mac.sh` 按 **SoC serial-number + 设备路径** 派生 `02:` 本地管理 MAC，
    由 `h88k-fix-macs.service` 在 NetworkManager 之前跑；覆盖 `r8169` 与 `st_gmac/rk_gmac-dwmac`。
 6. **改 MAC 的脚本必须先记链路状态再恢复**：只 down 不 up，管理口会一直 down，
    后台/SSH 全断（踩过，表现为"只有某个口能连"）。
@@ -108,7 +108,7 @@ H88K 仅多开 ethernet@fe1b0000 这一个千兆口，其余与 T6 完全一致�
   与 r8169 的默认 ethN 抢名 → `stmmac_dvr_probe: ERROR -17`（EEXIST），
   整个千兆口不出现，管理地址随探测顺序乱漂（实测 .28→.29→.30→.31→.32）。
   iStoreOS 的 DTB 就没有这条 label —— 这是逐属性对比出来的唯一实质差异。
-- 三块网卡都没有出厂 MAC（8125 无 EEPROM、GMAC 读不到 efuse）→ 见 `assets/h88k/h88k-set-mac.sh`。
+- 三块网卡都没有出厂 MAC（8125 无 EEPROM、GMAC 读不到 efuse）→ 见 `assets/h88k-set-mac.sh`。
 - 地址稳定性：`/etc/NetworkManager/conf.d/99-h88k-dhcp-client-id.conf` 里 `dhcp-client-id=mac`，
   租约跟 MAC 走，端口改名不再换 IP（不要写静态 IP，用户要求 DHCP）。
 
@@ -119,7 +119,7 @@ rk_vcodec.ko   of_match = rockchip,vpu-decoder-v1/v2、vpu-encoder-v1/v2        
 rga3.ko        of_match = rockchip,rga2 / rockchip,rga3                        ✗ 不认 rockchip,rk3588-rga（→ rga iommu bind failed）
 config         DRM_PANTHOR / DRM_PANFROST / MALI_KBASE 全部未编入               ✗ RK3588 GPU 的 mainline 驱动不在内核里
 ```
-- DTS 侧已按官方 T6 对齐（`dts/t6-align.dtsi`：gpu@fb000000、vop@fdd90000、vop_mmu、hdmi0/1、
+- DTS 侧已按官方 T6 对齐（t6-align.dtsi（已并入 `dts/rk3588-hlink.dtsi`）：gpu@fb000000、vop@fdd90000、vop_mmu、hdmi0/1、
   hdmi0/1-sound、i2s、i2c DDC、hdptxphy 等全部 okay），门禁强制 GPU/VOP/HDMI = okay。
 - 实机效果：VOP 能 bound，但 rockchip-drm 组件链被 `hdmi1` 与 `hdmi0/1-sound`
   （asoc-simple-card parse error）挡住 → 仍无 `/dev/dri`。
@@ -131,7 +131,7 @@ config         DRM_PANTHOR / DRM_PANFROST / MALI_KBASE 全部未编入          
 脚本现已加保护：`carrier=1` 的活链路一律不碰。
 
 ### 5.4 多媒体「与官方 T6 逐节点一致」的最终状态（实机已验证）
-`dts/t6-align.dtsi` 同时包含"开"与"关"两类，产物 `6ea1a6ba…`（197,988 B）已写入 eMMC：
+t6-align.dtsi（已并入 `dts/rk3588-hlink.dtsi`） 同时包含"开"与"关"两类，产物 `6ea1a6ba…`（197,988 B）已写入 eMMC：
 
 ```
 开（与 T6 相同）  gpu@fb000000 / vop@fdd90000 / iommu@fdd97e00 / hdmi@fde80000 / hdmi@fdea0000
@@ -185,8 +185,8 @@ fdtfile=rockchip/rk3588-hlink-h88k.dtb      # ← 官方 boot.cmd 就是从这�
 1. **DTB 缺 `/memory` 节点 = 上电全黑，串口/HDMI 都无输出**
    vendor dtsi 不带 memory，编译产物里 `device_type="memory"` 出现 0 次。
    判据：`strings dtb | grep -c 'memory@'` 旧为 0、新为 1。
-   现在改为 **数据源生成**：`dts/memory-banks.json`（板上 `tools/capture-memory.sh`
-   从 `/proc/device-tree/memory/reg` 采集）+ `tools/gen-memory-dtsi.py` 构建时生成，
+   现在改为 **数据源生成**：memory-banks.json（该方案未落地，未入库）（板上 capture-memory.sh（同上，未入库）
+   从 `/proc/device-tree/memory/reg` 采集）+ gen-memory-dtsi.py（同上，未入库） 构建时生成，
    DTS 里不写死容量。
 2. **u-boot 打点法**（没有串口也能定位）：脚本每阶段往 eMMC 空白扇区写一个字节标记
    `mw.b ${tr} 0xNN 512; mmc write ${tr} <blk> 1`，回来 `dd` 读。实测序列：
@@ -200,7 +200,7 @@ fdtfile=rockchip/rk3588-hlink-h88k.dtb      # ← 官方 boot.cmd 就是从这�
    少这一个 = 只认到一块 RTL8125，另一口有灯不通。
 5. **三个网口都没有出厂 MAC**：两块 RTL8125B 无 EEPROM、RK3588 GMAC 读不到 efuse MAC。
    内核每次开机随机 → DHCP 每次发新租约（实测 IP 从 .28 漂到 .31）。
-   修法：`assets/h88k/h88k-set-mac.sh` 按 **SoC serial-number + 设备路径** 派生 `02:` 本地管理 MAC，
+   修法：`assets/h88k-set-mac.sh` 按 **SoC serial-number + 设备路径** 派生 `02:` 本地管理 MAC，
    由 `h88k-fix-macs.service` 在 NetworkManager 之前跑；覆盖 `r8169` 与 `st_gmac/rk_gmac-dwmac`。
 6. **改 MAC 的脚本必须先记链路状态再恢复**：只 down 不 up，管理口会一直 down，
    后台/SSH 全断（踩过，表现为"只有某个口能连"）。
@@ -253,7 +253,7 @@ H88K 仅多开 ethernet@fe1b0000 这一个千兆口，其余与 T6 完全一致�
   与 r8169 的默认 ethN 抢名 → `stmmac_dvr_probe: ERROR -17`（EEXIST），
   整个千兆口不出现，管理地址随探测顺序乱漂（实测 .28→.29→.30→.31→.32）。
   iStoreOS 的 DTB 就没有这条 label —— 这是逐属性对比出来的唯一实质差异。
-- 三块网卡都没有出厂 MAC（8125 无 EEPROM、GMAC 读不到 efuse）→ 见 `assets/h88k/h88k-set-mac.sh`。
+- 三块网卡都没有出厂 MAC（8125 无 EEPROM、GMAC 读不到 efuse）→ 见 `assets/h88k-set-mac.sh`。
 - 地址稳定性：`/etc/NetworkManager/conf.d/99-h88k-dhcp-client-id.conf` 里 `dhcp-client-id=mac`，
   租约跟 MAC 走，端口改名不再换 IP（不要写静态 IP，用户要求 DHCP）。
 
@@ -264,7 +264,7 @@ rk_vcodec.ko   of_match = rockchip,vpu-decoder-v1/v2、vpu-encoder-v1/v2        
 rga3.ko        of_match = rockchip,rga2 / rockchip,rga3                        ✗ 不认 rockchip,rk3588-rga（→ rga iommu bind failed）
 config         DRM_PANTHOR / DRM_PANFROST / MALI_KBASE 全部未编入               ✗ RK3588 GPU 的 mainline 驱动不在内核里
 ```
-- DTS 侧已按官方 T6 对齐（`dts/t6-align.dtsi`：gpu@fb000000、vop@fdd90000、vop_mmu、hdmi0/1、
+- DTS 侧已按官方 T6 对齐（t6-align.dtsi（已并入 `dts/rk3588-hlink.dtsi`）：gpu@fb000000、vop@fdd90000、vop_mmu、hdmi0/1、
   hdmi0/1-sound、i2s、i2c DDC、hdptxphy 等全部 okay），门禁强制 GPU/VOP/HDMI = okay。
 - 实机效果：VOP 能 bound，但 rockchip-drm 组件链被 `hdmi1` 与 `hdmi0/1-sound`
   （asoc-simple-card parse error）挡住 → 仍无 `/dev/dri`。
@@ -276,7 +276,7 @@ config         DRM_PANTHOR / DRM_PANFROST / MALI_KBASE 全部未编入          
 脚本现已加保护：`carrier=1` 的活链路一律不碰。
 
 ### 5.4 多媒体「与官方 T6 逐节点一致」的最终状态（实机已验证）
-`dts/t6-align.dtsi` 同时包含"开"与"关"两类，产物 `6ea1a6ba…`（197,988 B）已写入 eMMC：
+t6-align.dtsi（已并入 `dts/rk3588-hlink.dtsi`） 同时包含"开"与"关"两类，产物 `6ea1a6ba…`（197,988 B）已写入 eMMC：
 
 ```
 开（与 T6 相同）  gpu@fb000000 / vop@fdd90000 / iommu@fdd97e00 / hdmi@fde80000 / hdmi@fdea0000

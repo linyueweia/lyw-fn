@@ -13,11 +13,11 @@
    对照物只认官方三镜像（Debian11 / Ubuntu20.04 / Android13.0，桌面上）——Armbian 非官方仅参考。
 2. **DT**：以官方 6.1 SDK `rk3568-kickpi-eth-gmac0/1.dtsi` + 官方 5.10 DTB + 实机 dump 三方对照出
    `dts/rk3568-kickpi-k1.dts`（本仓库已维护成手改成品）。改 dts 必须同步重编 dist（§3 网口判据、
-   `tools/verify-repo-static.sh` 会拦）。
+   `gates/repo-static.sh` 会拦）。
 3. **u-boot**：**不要自编**。恒用基镜像自带（v1.23 与本板 eMMC 原厂同哈希；自建 v1.26 SPL 阶段即断）。
 4. **装配**：`build-k1-fnos.sh`（基镜像 + DTB + 模块 + 固件），引导走官方 boot.scr `part uuid`。
 5. **板级模块**：maxio（网口 PHY，硬依赖）按基镜像 header 现编 + 三层自愈；WiFi 用官方内核自带三件套。
-6. **门禁**：本地跑 `tools/verify-repo-static.sh`（内含 `verify-k1-net-dts.sh` 网口门禁 +
+6. **门禁**：本地跑 `gates/repo-static.sh`（内含 `verify-k1-net-dts.sh` 网口门禁 +
    `verify-k1-media-dts.sh` 媒体门禁）再推；CI 全绿才算完。
 7. **验收**：§9 清单逐项打勾（含在线更新自愈实测）。
 
@@ -49,18 +49,18 @@
 
 | # | 现象 | 根因 | 修复 | 已固化为 |
 |---|---|---|---|---|
-| 1 | 刷 eMMC 起不来，串口 `sha256 error!` | 2b 就地改 FIT 内 13 字节后未重签 | 重签全部 image 节点哈希 | `tools/fit-resign.py` + 构建 2c + 验证双门禁 |
-| 2 | 插 USB 硬盘开机卡死（像网口灯不亮的死机） | armbian u-boot `boot_targets=usb mmc1…` USB 优先抢启动 | 等长 patch 改 mmc 优先（36B 等长、CRC 不动、恰好 1 处命中+读回复核） | `tools/patch-uboot-boot-targets.py`（构建 2b） |
+| 1 | 刷 eMMC 起不来，串口 `sha256 error!` | 2b 就地改 FIT 内 13 字节后未重签 | 重签全部 image 节点哈希 | `gates/fit-resign.py` + 构建 2c + 验证双门禁 |
+| 2 | 插 USB 硬盘开机卡死（像网口灯不亮的死机） | armbian u-boot `boot_targets=usb mmc1…` USB 优先抢启动 | 等长 patch 改 mmc 优先（36B 等长、CRC 不动、恰好 1 处命中+读回复核） | `gates/patch-uboot-boot-targets.py`（构建 2b） |
 | 3 | 在线更新后双网口全灭 | maxio 只在旧内核目录、开机单元写死 release | 模块跟内核自愈（§6） | postinst + zz 钩子 + vermagic 硬闸；实测 c951→c1145 15s 恢复 |
-| 4 | 网口 PHY 绑不上（Generic PHY / phy_id 全 1） | 见 §3 五层坑 | 见 §3 | `tools/verify-k1-net-dts.sh` + softdep + 占位 PHY |
+| 4 | 网口 PHY 绑不上（Generic PHY / phy_id 全 1） | 见 §3 五层坑 | 见 §3 | `gates/dts-net.sh` + softdep + 占位 PHY |
 | 5 | WiFi 扫不到卡 | sdio-pwrseq 缺 reset-gpios / 极性错 / pinctrl 0x129 指错节点 | PD5+ACTIVE_LOW+1000ms 等 R1–R5 实测定论 | dts 源 + CI |
 | 6 | WiFi 固件 -22 / calib -2 | 驱动请求 `seekwave/` 子目录，构建只装根目录 | 双路径注入各 15 文件断言 | `build-k1-fnos.sh` |
 | 7 | NPU `probe failed -22` | iommu_group_get()==NULL（pm_domain 冷启动首次 pwrup 握手失败，早期挡住 iommu probe） | **2026-10-27 翻案**：`iommu@fde4b000 status="okay"`（跟随官方）；genpd `Forcing sync_state()` 后 iommu 正常 probe → rknpu 走 iommu 模式。non-iommu 逃生门仅作回退开关 | dts 源 + 实机（iommu_group/8 + NPU 中断 0→1428 + 零分配失败） |
 | 8 | 改 dts 忘重编 dist，CI 拦下 | 门禁按设计工作 | dtc 门禁同款参数重编同步 | `verify-repo-static.sh` 逐字节 cmp |
 | 9 | CI `set: pipefail invalid option name` | API blob 直传把工作区 CRLF 入库（autocrlf 只保护本地 commit 路径） | 3 文件转 LF + `.gitattributes eol=lf` + API 推送强制 LF | `.gitattributes` |
 | 10 | 构建脚本 head 拿错 vermagic 编模块被拒 | 社区内核包后缀与基镜像不同 | release 一律取自基镜像 | `build-modules.sh` vermagic 硬闸 |
-| 11 | 网口间歇性整口 Link Down / "灯亮但拿不到 IP" | **2026-10-17 实机复现并定案**：EEE 1G 在 RK3568 dwmac + Maxio MAE0621A 上会让 RX 侧在 LPI 里疯狂进出（K1 侧 `irq_rx_path_in_lpi_mode_n` 1400 万次、`phy_eee_wakeup_error_n` 241），表现为**能发不能收**（ARP/DHCP 一直发、收不到回应，ping 100% 丢），链路 carrier 不变 | DT 的 PHY 节点写 `eee-broken-1000t`（内核 `of_set_phy_eee_broken()` 每次自协商清 1000T 通告位），只关 1G EEE；**不用任何用户态件** | `dts/rk3568-kickpi-k1.dts`（两个 PHY）+ `dist` DTB 现编 + `tools/verify-k1-net-dts.sh` 硬门禁 |
-| 12 | 媒体簇（GPU/VPU/RGA/NPU）与官方 R5S 形态漂移 | 板级 DTS 是从厂商 BSP 反编译的平铺 dump，节点名/中断名/OPP 表会与官方件不一致 | **逐节点对标官方 R5S 参照 DTB**（用户口径：同 SoC 不自创） | `tools/r5s-media-parity.py` + `dist/rk3568-nanopi-r5s-official.dtb` + `dts/r5s-media-allowlist.txt` |
+| 11 | 网口间歇性整口 Link Down / "灯亮但拿不到 IP" | **2026-10-17 实机复现并定案**：EEE 1G 在 RK3568 dwmac + Maxio MAE0621A 上会让 RX 侧在 LPI 里疯狂进出（K1 侧 `irq_rx_path_in_lpi_mode_n` 1400 万次、`phy_eee_wakeup_error_n` 241），表现为**能发不能收**（ARP/DHCP 一直发、收不到回应，ping 100% 丢），链路 carrier 不变 | DT 的 PHY 节点写 `eee-broken-1000t`（内核 `of_set_phy_eee_broken()` 每次自协商清 1000T 通告位），只关 1G EEE；**不用任何用户态件** | `dts/rk3568-kickpi-k1.dts`（两个 PHY）+ `dist` DTB 现编 + `gates/dts-net.sh` 硬门禁 |
+| 12 | 媒体簇（GPU/VPU/RGA/NPU）与官方 R5S 形态漂移 | 板级 DTS 是从厂商 BSP 反编译的平铺 dump，节点名/中断名/OPP 表会与官方件不一致 | **逐节点对标官方 R5S 参照 DTB**（用户口径：同 SoC 不自创） | 契约 `[gates].parity`（`common/build-dtb.sh` 统一跑） + `refs/rk3568-nanopi-r5s-official.dtb` + `dts/r5s-media-allowlist.txt` |
 | 13 | 刷进去黑屏、串口零输出、无任何报错 | `fnEnv` 的 `kernelfile=` 指向不存在的内核（换基镜像/被整份覆盖时最常见；xck-nas 2026-10-27 实证） | 以基镜像 fnEnv 为底稿只改 fdtfile；kernelfile 不存在自动纠正为本板唯一 `vmlinuz-*`；硬断言「存在 + >5MB + arm64 Image/gzip」 | `build-k1-fnos.sh`（硬门禁 1）+ `verify-fnos-bootchain.sh` 产物侧同判据 |
 | 14 | CMA 口径漂移（1G / 2G 混入） | 历史上为绕开相册 AI 把 CMA 放大过 | **与官方 R5S 对齐 = 256M**（2026-10-27 用户定案），构建期+镜像门禁双断言，反向拒绝 1G/2G | `build-k1-fnos.sh`（硬门禁 2）+ `verify-fnos-bootchain.sh` + `assets/fnos-fix-log-errors.sh` |
 
@@ -81,7 +81,7 @@
 - **修复**：两个 `ethernet@` 节点保留 `snps,reset-gpio + reset-active-low + reset-delays-us`；
   **PHY 节点与 queue0 里的 reset-\* 全部删除**；两条复位线（`fe750000/0x1b`、`fe760000/0x07`）
   全局不得再被任何 `reset-gpios` 引用。
-- **门禁**：`tools/verify-k1-net-dts.sh`（CI 每跑必检）：status=okay、phy-mode=rgmii、
+- **门禁**：`gates/dts-net.sh`（CI 每跑必检）：status=okay、phy-mode=rgmii、
   clock_in_out=output、MAC 侧三件套在位、assigned-clocks 三组 cell 数（4/4/2）、
   两 PHY 块不持有复位、queue0 无 reset 垃圾、全局 reset-gpios 引用计数=0。
 
@@ -158,12 +158,12 @@
   RTL8211F/Maxio 组合上翻车 → MAC 侧判唤醒失败 → 整口重新自协商。
   **与前六层的关系**：前六层修"网口起不来/绑不上/丢包"，这一层修"跑着跑着整口掉"——
   两个独立的病，互不替代。
-- **~~修复~~（2026-10-17 撤销）**：曾经装 `assets/kickpi-k1-eee-off.sh`（全口 `--set-eee … eee off`
+- **~~修复~~（2026-10-17 撤销）**：曾经装 kickpi-k1-eee-off.sh（该脚本已删，方案撤销）（全口 `--set-eee … eee off`
   + `power/control=on`，15 次×2s 重试）+ `kickpi-k1-eee-off.service` 开机执行。
   **现决定不再关闭 EEE**：脚本与单元已从仓库与镜像中删除，存量系统由 `fnos-fix-log-errors.sh` 清理。
   改判依据见 TROUBLESHOOTING §6b 顶部的横幅（EEE 关闭态下掉线照样发生；每次掉线都对应对端重启）。
 - **门禁**：改为反向断言 —— 构建脚本里不得出现 `install …/kickpi-k1-eee-off.sh`、
-  `ln -sf ../kickpi-k1-eee-off.service`；`tools/verify-repo-static.sh` 同步反向。
+  `ln -sf ../kickpi-k1-eee-off.service`；`gates/repo-static.sh` 同步反向。
 - ⚠ **历史翻案**：lyw-OS 线曾把关 EEE 当废案删除并在 CI 断言"残件必须不存在"
   （理由：当时丢包的病根是 RGMII 时序，时序修好后误判 EEE 无罪）。本实机证据推翻该决定，
   两仓已同步重装修复件并翻转断言——勿再按"官方默认不动 EEE"回退。
@@ -176,7 +176,7 @@
    Report/Show outputs 有产物 DDR 断言：必须 `v1.23`，拒绝 `V1.18 f366f69a7d`（T68M）与 `1056MHz` 家族。
 2. **2b boot_targets**：等长 patch（`usb mmc1…` → `mmc1 …`，36B 等长、CRC 不动、
    恰好 1 处命中 + 读回复核）。没它 → 插 USB 硬盘开机被抢跑。
-3. **2c FIT 重签**：2b 改了 FIT 内负载 → `tools/fit-resign.py --fix` 后**必须复核通过**，
+3. **2c FIT 重签**：2b 改了 FIT 内负载 → `gates/fit-resign.py --fix` 后**必须复核通过**，
    否则 SPL `sha256 error!` 必然起不来（血的教训，串口原文见 TROUBLESHOOTING §1）。
 4. **boot.scr 官方链**：走飞牛官方 `boot.scr`，`part uuid` 现场取分区身份——**不写死 UUID/PARTUUID**
    （TF/eMMC/换卡都通用）；删自生成 extlinux.conf（历史坑：它曾把 root 指向厂商 eMMC 分区
@@ -246,17 +246,17 @@
 
 | 门禁 | 拦什么 | 工具 |
 |---|---|---|
-| eMMC 劫持 / 厂商 PARTUUID | root 指错分区、写挂厂商系统 | `tools/verify-repo-static.sh` |
+| eMMC 劫持 / 厂商 PARTUUID | root 指错分区、写挂厂商系统 | `gates/repo-static.sh` |
 | dist DTB ↔ dts 源逐字节一致 | 改 dts 忘重编（`dtc -f -Wno-pci_device_reg -Wno-unit_address_vs_reg -I dts -O dtb`） | 同上 |
-| 网口 DT 门禁 | §3 判据任何一条回归 | `tools/verify-k1-net-dts.sh` |
-| FIT 哈希自洽 | 改 FIT 不重签 → SPL 拒载 | `tools/fit-resign.py`（构建 2c + verify 双卡） |
+| 网口 DT 门禁 | §3 判据任何一条回归 | `gates/dts-net.sh` |
+| FIT 哈希自洽 | 改 FIT 不重签 → SPL 拒载 | `gates/fit-resign.py`（构建 2c + verify 双卡） |
 | vermagic / 预编 .ko | 编错内核的模块 | `build-modules.sh` 硬闸 + 静态门禁 |
 | 产物 DDR 断言 | u-boot 换错（非 v1.23 / T68M / 1056MHz） | workflow `Show outputs` |
 | 六环引导链 | 引导配置回归 | `verify-fnos-bootchain.sh` |
-| 媒体簇对标官方 R5S | 节点名/中断名/OPP 表/IOMMU 与官方件漂移（例外须登记） | `tools/r5s-media-parity.py` |
-| 媒体层防回归 | 转码死机那套（IOMMU 孤串 / vepu 死名 / OPP 挂解码核） | `tools/verify-k1-media-dts.sh` |
+| 媒体簇对标官方 R5S | 节点名/中断名/OPP 表/IOMMU 与官方件漂移（例外须登记） | 契约 `[gates].parity`（`common/build-dtb.sh` 统一跑） |
+| 媒体层防回归 | 转码死机那套（IOMMU 孤串 / vepu 死名 / OPP 挂解码核） | `gates/dts-media.sh` |
 | CMA = 256M / kernelfile 形态 | 引导参数漂移、"刷进去必黑" | `build-k1-fnos.sh` 硬门禁 + `verify-fnos-bootchain.sh` 产物断言 |
-| 文档与脚本可执行位 | 文档写 `./脚本.sh` 而文件是 644（照文档跑就 Permission denied） | `tools/verify-repo-static.sh` |
+| 文档与脚本可执行位 | 文档写 `./脚本.sh` 而文件是 644（照文档跑就 Permission denied） | `gates/repo-static.sh` |
 | 行尾 | CRLF 入库炸 bash | `.gitattributes eol=lf`（API 推 blob 必须强制 LF） |
 
 **工程约定（吃过亏的）**：
@@ -278,7 +278,7 @@ dmesg | grep -E "MAE0621A|Link is Up"      # end0/end1 各认出 PHY，至少一
 ip -br a                                    # end0/end1 拿到 IP（没插线的口 NO-CARRIER 正常）
 ethtool end0 end1                           # 1Gbps/Full
 ```
-DT 侧：`bash tools/verify-k1-net-dts.sh` 全 OK。
+DT 侧：`bash gates/dts-net.sh` 全 OK。
 
 **在线更新自愈（必须实测一次）**：飞牛在线更新 → 新内核 →
 `grep -E "maxio|kickpi" /var/log/kickpi-k1-modules.log` 有新内核的装入记录 → 网口自己回来。
@@ -310,7 +310,7 @@ python3 tools/r5s-media-parity.py <本机 /boot/dtb 反解件>  # 期望"媒体�
   `common/build-dtb.sh` 在飞牛内核树里编出）、`dts/r5s-media-allowlist.txt`
   （R5S 官方件媒体节点白名单）、`refs/rk3568-nanopi-r5s-official.dtb`（参照件）
 - 门禁：`[gates].dts` = `gates/dts-net.sh`、`gates/dts-media.sh`；
-  `gates/dtb-soc-consistency.py`、`gates/static.sh`；
+  `gates/dtb-soc-consistency.py`、`gates/repo-static.sh`；
   载荷/Boot 链：`gates/patch-uboot-boot-targets.py`、`gates/fit-resign.py`
 - 模块自愈（唯一一套）：`modules/ota/modules-ensure.sh`（编译）、
   `assets/zz-kickpi-k1-modules`（postinst 触发）、`assets/kickpi-k1-load-modules`（加载）

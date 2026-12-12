@@ -10,7 +10,7 @@
   6.18 主线 rk3568-iommu v2 驱动与 Rockchip SDK 血统（与 SDK 官方 DTB 语义一致）。
 - **最终产物哈希**：
   - `dts/rk3568-lyt-t68m.dts` → `3cc8ffc2d80d8e857678700e48172b0edd219544625f4a0f18702b2a5e9d2075`
-  - `dist/rk3568-lyt-t68m.dtb` = `uboot/rk3568/lyt-t68m/rk3568-lyt-t68m.dtb` = `4f785bc7d9731763405a3a66605bf0ffa2c0035c28d8493f6dd4a3791beb6db6`
+  - `refs/rk3568-lyt-t68m.dtb` = `uboot/rk3568/lyt-t68m/rk3568-lyt-t68m.dtb` = `4f785bc7d9731763405a3a66605bf0ffa2c0035c28d8493f6dd4a3791beb6db6`
 - **内核**：`6.18.18.c951-trim`（飞牛通用内核，含完整 Rockchip drivers），**rknpu v0.9.8**。
 - 固件 rootfs **不扩容**，保持官方默认大小（`chore: 移除扩容逻辑`，commit `6bf3f10`）。
 
@@ -135,8 +135,8 @@ sha256sum rk3568-lyt-t68m.dtb   # 应等于 4f785bc7...
 
 ```
 dts/rk3568-lyt-t68m.dts           # 展开式完整设备树源码（不含 #include，自包含）SHA256 3cc8ffc2...
-dist/rk3568-lyt-t68m.dtb          # 完整预编译 dtb（SHA256 4f785bc7...）
-dist/rk3568-nanopi-r5s-official.dtb  # R5S 官方原生 dtb（骨架来源，SHA256 95d4f336...）
+refs/rk3568-lyt-t68m.dtb          # 完整预编译 dtb（SHA256 4f785bc7...）
+refs/rk3568-nanopi-r5s-official.dtb  # R5S 官方原生 dtb（骨架来源，SHA256 95d4f336...）
 build-dtb.sh                      # DTB 编译脚本（仅编译，不打包固件）
 buildfnos.sh                      # fnOS 固件打包脚本（基镜像 + u-boot + dtb）
 uboot/rk3568/lyt-t68m/            # T68M 设备目录（u-boot/fnEnv/extlinux/dtbfinal）
@@ -222,7 +222,7 @@ cat /sys/class/devfreq/fdab0000.npu/cur_freq   # NPU 当前频率（应 ≈900MH
 **改动**：`dts/rk3568-lyt-t68m.dts` 删 `operating-points-v2 = <0x105>`（rkvdec）与 `<0x104>`（rkvenc）；
 `dist/` 与 `uboot/`（镜像实际烧入）两份预编译 DTB 同步（76555→76523 B，新旧反解 diff 恰好只少这 2 行）。
 
-**门禁**：新增 `tools/verify-t68m-media-dts.sh`（MEDIA-DTS GATE(T68M)）——断言 OPP=7 基线、IOMMU 形态、
+**门禁**：新增 `gates/verify-t68m-media-dts.sh`（MEDIA-DTS GATE(T68M)）——断言 OPP=7 基线、IOMMU 形态、
 vepu 官方名、rkvdec 锁频、媒体单元齐全、EEE 官方默认、NPU iommu 串；接入 **build-dtb.yml**（现编产物 +
 dist + uboot 三份全验，堵住 uboot 拷贝陈旧没人管的洞）与 **build-fnos-t68m.yml**（uboot 拷贝＝镜像
 实际烧入件，依赖补 `device-tree-compiler`）。负例实测：修复前的 DTB 精确报 3 处 FAIL（rc=1）、
@@ -241,7 +241,7 @@ dist + uboot 三份全验，堵住 uboot 拷贝陈旧没人管的洞）与 **bui
 
 | commit | 内容 |
 |--------|------|
-| （本次） | **fix**: 媒体层对齐官方 —— rkvdec/rkvenc 去 OPP 链接（官方 OPP 基线=7，多的正是这两个）；新增 `tools/verify-t68m-media-dts.sh` 媒体门禁并接入 build-dtb 与 fnOS 两个 workflow（含 uboot 拷贝防陈旧）；dist+uboot 两份预编译 DTB 现编同步（76555→76523 B） |
+| （本次） | **fix**: 媒体层对齐官方 —— rkvdec/rkvenc 去 OPP 链接（官方 OPP 基线=7，多的正是这两个）；新增 `gates/verify-t68m-media-dts.sh` 媒体门禁并接入 build-dtb 与 fnOS 两个 workflow（含 uboot 拷贝防陈旧）；dist+uboot 两份预编译 DTB 现编同步（76555→76523 B） |
 | （本次） | **docs**: README 补充 NPU 启用流程（系统 ≥ 1.2.0604 + 安装 `trim.ai-runtime-rk3568`「飞牛AI引擎(RK356x)」+ 相册开启 AI 硬件加速；固件侧无需 NPU 特改） |
 | （本次） | **feat**: DTB 基底切换至飞牛 6.18 原生 NanoPi R5S 骨架（460 节点三方归属全对齐，仅 phandle 编号重排；剔除 R5S 板载 gpio-leds，保留 T68M leds/sdio-pwrseq/minipcie regulator） |
 | `5a2ceb9` | **fix**: NPU `iommu@fde4b000` compatible 恢复双值（对齐骨架，兼容主线+SDK 血统） |
@@ -265,11 +265,11 @@ dist + uboot 三份全验，堵住 uboot 拷贝陈旧没人管的洞）与 **bui
 
 ```sh
 # 1) 按目标盘真实容量重算 GPT 全部字段（主/备头 + 分区项 + 保护 MBR），并把 rootfs 的 PARTUUID 换新
-python3 tools/gpt-fix.py /dev/sdX --apply --renew-partuuid=2
+python3 common/gpt-fix.py /dev/sdX --apply --renew-partuuid=2
 
 # 2) 判据
 fdisk -l /dev/sdX                    # 必须能看到 p1 / p2
-python3 tools/gpt-fix.py /dev/sdX    # 必须输出「GPT 全字段自洽（主/备/MBR）」
+python3 common/gpt-fix.py /dev/sdX    # 必须输出「GPT 全字段自洽（主/备/MBR）」
 ```
 
 `--renew-partuuid=2` 的作用：本仓镜像与板上 eMMC 里的系统同源时 `rootfs` 的 PARTUUID 相同，

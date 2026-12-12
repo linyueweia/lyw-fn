@@ -29,6 +29,10 @@ run "编排推演负例自测"            python3 tools/workflow-plan-lint.py --
 run "生成版 vs 权威版一致性"      python3 tools/workflow-plan-lint.py --parity
 run "编排推演（全工作流）"        python3 tools/workflow-plan-lint.py
 run "文档相对链接"                python3 tools/link-audit.py
+# 文档里点名的仓内文件必须真的在：整合时最典型的漏搬法就是「文件清单对得上、
+# 文档还指着旧路径」——人靠文档用仓，文档指错就是仓错
+run "文档点名件判据自测"          python3 tools/doc-path-lint.py --selftest
+run "文档点名的仓内件在位"        python3 tools/doc-path-lint.py
 
 # 装配件逐个负例自测：判据不能红，就等于没查（每条都有真实事故背书）
 run "载荷注入负例自测"            python3 common/payload-inject.py --selftest

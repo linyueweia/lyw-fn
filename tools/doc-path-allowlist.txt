@@ -1,0 +1,38 @@
+# doc-path-lint 的例外表
+#
+# 格式：<行内代码里的原样字符串>\t<为什么它不是仓内路径>
+# 判据：tools/doc-path-lint.py（tools/verify-all.sh 调用）
+#
+# 允许写进来的只有一类：**看着像仓内路径、其实不在仓里也不该在仓里**的东西
+#   （镜像内绝对路径、内核树内源文件、原厂固件包/烧录工具目录内的路径）。
+# 不许写进来的：本仓真的缺的文件。那种要搬进来，或者把文档口径改掉 ——
+#   例外表是用来「说清楚」的，不是用来「消红」的。
+#
+# 每一行都必须给理由；只有路径没有理由的行会被判据当成错误（见 --selftest）。
+
+# ── 镜像 / rootfs 内路径（不在仓里，是产物里的位置）
+extlinux/extlinux.conf	镜像 p1 里的引导配置，不是仓内文件（装配时由 boot.scr 链路决定去留）
+updates/kickpi-k1/maxio.ko	镜像 rootfs 里 depmod 后的模块路径
+updates/trim/rk_gpu/rkgpu_bifrost_csf.ko	飞牛官方 rootfs 里的 GPU 模块（取证对照，不是仓内件）
+updates/trim/rk_vcodec/rk_vcodec.ko	飞牛官方 rootfs 里的视频编解码模块（同上）
+
+# ── 内核树 / BSP / 第三方 SDK 内路径
+drivers/rknpu/rknpu_drv.c	unifreq/linux-6.18.y 内核树内源文件
+rk3568-kickpi-eth-gmac0/1.dtsi	原厂 6.1 SDK 里的 dtsi 文件名（gmac0 与 gmac1 缩写成一个写法）
+rknnlite/api/rknn_lite.py	rknn-toolkit-lite2 包内路径（板上用户态库，不是仓内件）
+
+# ── 原厂固件包 / 烧录工具目录
+rk3568/MiniLoaderAll.bin	Rockchip 烧录工具目录内的 loader
+seekwave/SWT6621S_SEEKWAVE_R00001.bin	固件包里的 seekwave 子目录
+swt6621s_wifi.ko/skwbt.ko/skw_sdio_lite.ko	三个模块名用 / 连写，不是路径
+
+# ── 迁移记录里的「before 侧」：docs/迁移对照.md 与各板 docs/待对齐.md 按
+#    「旧路径 → 新路径」写，旧路径故意保留（删掉就说明不了搬了什么）。这些路径
+#    在本仓里**本来就不该存在**，存在了反而是错（说明旧件没删干净）。
+hooks/fix_npu_sdk.py	迁移记录 before 侧：现为 patches/fix-npu-sdk-once.py
+gates/r5s-media-parity.py	迁移记录 before 侧：现统一为 common/r5s-media-parity.py
+hooks/p1-post.sh	迁移记录 before 侧：已并入 common/p1-contract.sh（装配 3c 阶段无条件跑）
+boards/ai-733/hooks/p1-post.sh	迁移记录 before 侧：同上
+uboot/rk3568/lyt-t68m/rk3568-lyt-t68m.dtb	迁移记录 before 侧：整链材料已折进 [payload] 使能的前 32MiB 件
+common/make-base.sh	基镜像产线仓（fnnas-base-images）的脚本，不在适配仓职责内
+

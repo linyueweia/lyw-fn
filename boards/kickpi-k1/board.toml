@@ -73,3 +73,7 @@ parity_allowlist = "dts/r5s-media-allowlist.txt"
 # 板级特有静态判据（EEE 保持官方默认 / 存量修复件真被装 / .ko vermagic / 默认离线）；
 # 通用五类已由 common/repo-static.sh 统一覆盖
 repo = ["gates/repo-static.sh"]
+# 镜像侧六环引导链（DDR 1560MHz 变体 / U-Boot boot_targets / DTB 实机值 / 引导配置 /
+# eMMC 劫持 / btrfs + maxio.ko vermagic）。由 common/image-gate.sh ⑥ 调用 ——
+# 这是 lyw-kf 时代「构建脚本末尾自己跑一遍」的那份，搬到门禁里就不可能被跳过。
+image_extra = "gates/bootchain.sh"

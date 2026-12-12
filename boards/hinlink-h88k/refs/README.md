@@ -10,7 +10,7 @@
 > **2026-10-27 更正（重要，踩过一次）**：本目录此前那份 `t6-official.dtb`（194,576 B / 1098 节点）
 > **不是**官方镜像里的 DTB，而是主线 6.18 内核树编的 `rk3588-nanopc-t6.dtb`：
 > 它写 `arm,mali-valhall-csf` / `rockchip,rk3588-rknn-core` / `rockchip,rk3588-rga3`，
-> **没有 `/mpp-srv`**、`npu` 是 `disabled`。当时据此在 `dts/t6-align.dtsi` 里给 NPU/RGA 显式加了
+> **没有 `/mpp-srv`**、`npu` 是 `disabled`。当时据此在 t6-align.dtsi（后并入 `dts/rk3588-hlink.dtsi`） 里给 NPU/RGA 显式加了
 > `status = "disabled"`，并写下"官方内核里 rknpu/rga3 的 of_match 不认 rk3588 节点"的错误结论 ——
 > 结果 GPU/NPU/VPU/RGA 四个驱动全部注册成功、0 设备绑定，设备上一个加速器都不出。
 >

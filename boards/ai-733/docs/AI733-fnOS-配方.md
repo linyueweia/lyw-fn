@@ -7,7 +7,7 @@ U-Boot 不重编（DDR blob 闭源），而是把实机验证过的整段 loader
 
 | 件 | 位置 | 来源 |
 |---|---|---|
-| 飞牛专用 u-boot 载荷 | `[17408B, 16MiB)` | `uboot/ai733-fnos-loader.bin.gz` 解压得到（AI733 实机验证件）；`tools/make-uboot-payload.sh` + `tools/uboot-payload-gate.py` 校验 |
+| 飞牛专用 u-boot 载荷 | `[17408B, 16MiB)` | `uboot/ai733-fnos-loader.bin.gz` 解压得到（AI733 实机验证件）；`tools/make-uboot-payload.sh` + `gates/uboot-payload-gate.py` 校验 |
 | 板级 DTB | p1 `/dtb/rockchip/rk3588-ai-733.dtb` | `unifreq/linux-6.18.y` 官方飞牛内核树编译 |
 | fnEnv.txt | p1 `/fnEnv.txt` | 官方键 + `soc=rk3588` + `kernelfile` + `fdtfile`，无 `initrdfile` |
 
@@ -16,7 +16,7 @@ U-Boot 不重编（DDR blob 闭源），而是把实机验证过的整段 loader
 
 ## U-Boot 专用化与引导链（上电 0 字节的根因）
 
-**为什么旧镜像上电串口一个字节都没有**：旧 `uboot/idbloader.img` + `u-boot.itb` 是 ROCK 5 ITX / Armbian 2026.04 件：
+**为什么旧镜像上电串口一个字节都没有**：旧仓 `uboot/` 下的 idbloader.img + u-boot.itb 是 ROCK 5 ITX / Armbian 2026.04 件：
 
 ```
 DDR b8ce94f14b ... fwver: v1.20      → ddr-v1.20-b8ce94f14b
@@ -99,7 +99,7 @@ setenv consoleargs "console=${serial_port},1500000 ${consoleargs}"
 | Debian `mcu/vendor/` | `mcuDaemon.sh` 每 6s 喂狗 `echo 0/1 > /sys/devices/platform/misc_power_en/mcu` | `misc_power_en` 平台驱动 | ❌ 官方飞牛内核无此驱动 |
 | Armbian `mcu/armbian/` | shutdown hook 发 i2c 帧 `w7@0x40 01 00 00 00 ff 00 00` | 仅 `/dev/i2c-4`（`CONFIG_I2C_CHARDEV`） | ✅ |
 
-**本仓实现** `assets/ai-733/ai733-mcu-poweroff`：
+**本仓实现** `assets/ai733-mcu-poweroff`：
 
 - `#!/usr/bin/python3`，标准库 `fcntl` `I2C_SLAVE(0x0703)` 直写 `/dev/i2c-4@0x40`，不依赖 i2c-tools（飞牛 rootfs 确认没有 `i2ctransfer`）；
 - 仅 `poweroff|halt` 发帧，`reboot` 直接 return（否则重启被断轨）；
@@ -119,10 +119,10 @@ python3 -c "import fcntl,os;fd=os.open('/dev/i2c-4',os.O_RDWR);fcntl.ioctl(fd,0x
 ## 门禁
 
 1. DTB 由官方飞牛内核树编译，model / compatible / GMAC disabled 硬断言。
-2. `tools/verify-ai733-dts.sh`：身份、控制台、挂根、网口真值、WiFi、PCIe、SATA、MCU、存储、USB、GPU/NPU、**tsadc/风扇/RTC 32k** 全量检查；并反断言私有无驱动节点不得夹带（**MCU 节点禁止出现 Debian 的 `wdt_*`/`ir_pwr_code*`/`mcu,system-power-controller`**）。
+2. `gates/dts-gate.sh`（原 `verify-ai733-dts.sh`）：身份、控制台、挂根、网口真值、WiFi、PCIe、SATA、MCU、存储、USB、GPU/NPU、**tsadc/风扇/RTC 32k** 全量检查；并反断言私有无驱动节点不得夹带（**MCU 节点禁止出现 Debian 的 `wdt_*`/`ir_pwr_code*`/`mcu,system-power-controller`**）。
 3. `common/probe-accel-of-match.sh`：拿基镜像内飞牛内核模块的 of_match 串交叉验证 GPU/NPU；并对 DTB 已使能的板级功能做**模块存在性硬门禁**（`rockchip_thermal.ko` / `pwm_fan.ko` / `rtc-pcf8563.ko` 缺一即红）。
-4. `tools/uboot-payload-gate.py`（**单点源**，被载荷生成与镜像自证共用）：长度 / RKNS / FIT / 权威 sha / 反例黑名单 / DDR v1.18 + SPL 2017.09 在 DDR 段 / 无 DDR v1.20 与 2026.04 特征 / `radxa,rock-5-itx` 仅 FIT 后 1 处 / 默认环境具备飞牛 boot.scr 契约；`--self-test` 带 9 组负例。
-5. `tools/verify-image.sh`：GPT、RKNS、FIT、u-boot 载荷逐字节 + 身份硬门禁、p1 DTB 与编译产物一致、fnEnv（`soc=rk3588` + `rootdev=UUID=<p2 实盘>` + `rootfstype` + fdtfile + kernelfile）、boot.scr **uImage 双 CRC**、p2 rootfs、fstab UUID、**MCU 断电 hook（在位/可执行/厂商实证帧/reboot 排除/语法）**；并断言 p2 fs UUID / p1 p2 PARTUUID 全部脱离基镜像、p1 无旧 UUID 残留。
+4. `gates/uboot-payload-gate.py`（**单点源**，被载荷生成与镜像自证共用）：长度 / RKNS / FIT / 权威 sha / 反例黑名单 / DDR v1.18 + SPL 2017.09 在 DDR 段 / 无 DDR v1.20 与 2026.04 特征 / `radxa,rock-5-itx` 仅 FIT 后 1 处 / 默认环境具备飞牛 boot.scr 契约；`--self-test` 带 9 组负例。
+5. `common/image-gate.sh`：GPT、RKNS、FIT、u-boot 载荷逐字节 + 身份硬门禁、p1 DTB 与编译产物一致、fnEnv（`soc=rk3588` + `rootdev=UUID=<p2 实盘>` + `rootfstype` + fdtfile + kernelfile）、boot.scr **uImage 双 CRC**、p2 rootfs、fstab UUID、**MCU 断电 hook（在位/可执行/厂商实证帧/reboot 排除/语法）**；并断言 p2 fs UUID / p1 p2 PARTUUID 全部脱离基镜像、p1 无旧 UUID 残留。
 
 ## 产物
 
