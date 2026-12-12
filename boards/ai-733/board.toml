@@ -75,11 +75,15 @@ file = "assets/board.json"
 model_id = "ai733,rk3588"
 model_name = "AI733 RK3588 Board"
 require = ["fan", "npu"]  # led 段见下（面板绿灯必须闪，不能常亮）
-# 面板绿灯：sysfs 名取 DTS label（LIGHT_BOARD_BLUE），trigger 必须会闪。
-# 原厂 dump 给的是 default-on → 常亮不闪（2026-12-12 实机反馈）。
-# **DTB 写了 timer 也不等于会闪**：timer 的 delay 没有 DT 绑定，内核按 0/0 处理，
-# 而 0/0 的语义就是常亮。delay 只能由 led-blink.sh 开机写 sysfs。
-led = [{ name = "WORK-LED", sysfs = "LIGHT_BOARD_BLUE", trigger = "timer", delay_on = 500, delay_off = 500 }]
+# 面板绿灯：交给**飞牛自己的** led-set.service（/usr/trim/bin/system_setled.sh）设置，
+# 它读 /boot/board.json 的 led[]。要点三条（每条都是实机代价换来的）：
+#   · 字段名是 delayon / delayoff —— **没有下划线**。写成 delay_on/off 时飞牛 jq 取到空串，
+#     一个 delay 都不写 → timer 停在 0/0 → 常亮，而日志照样打 "configured successfully"。
+#   · timer 触发器是模块（CONFIG_LEDS_TRIGGER_TIMER=m），必须赶在 led-set 之前加载，
+#     否则它 EINVAL 跳过（见下面的 modules-load 注入）。
+#   · 上游 led-set 与 modules-load 之间没有 ordering，用 drop-in 钉住（见下）。
+# 本仓不再自带任何 led 脚本：同一节点只有一个负责点。
+led = [{ name = "WORK-LED", sysfs = "LIGHT_BOARD_BLUE", trigger = "timer", delayon = 200, delayoff = 200, default = 1 }]
 # NPU 三核聚合（主节点 reg 三段 pc/cna/core + 三个中断，分核 fdac/fdad disabled）→ 钉 ALL
 npu = [{ core_mask = "all" }]
 fan = [{ name = "CPU-FAN", tsysfs = "/sys/class/thermal/thermal_zone0/temp", fsysfs = "/sys/devices/platform/pwm-fan/hwmon/hwmon0/pwm1", start_speed = 100, start_temp = 45, max_speed = 255, temp_div = 350 }]
@@ -87,21 +91,6 @@ fan = [{ name = "CPU-FAN", tsysfs = "/sys/class/thermal/thermal_zone0/temp", fsy
 # ── 板级件 ────────────────────────────────────────────────────────────────
 # MCU 断电 hook：整机 12V 轨由板载 MCU（i2c4@0x40）掌管，内核只走 PMIC DEVICE_OFF，
 # MCU 收不到「正常关机」帧就把掉电当异常重新拉电 —— 这是「点关机变重启」的正解。
-[[inject]]
-# 面板灯：共用实现（板级差异只在上面 [board_json].led 的 trigger/delay）
-src = "common/led-blink.sh"
-dst = "/usr/local/sbin/fnos-led-blink.sh"
-mode = "0755"
-
-[[inject]]
-src = "common/led-blink.service"
-dst = "/etc/systemd/system/fnos-led-blink.service"
-mode = "0644"
-
-[[enable]]
-unit = "fnos-led-blink.service"
-wants = "multi-user.target.wants"
-
 [[inject]]
 # NPU 钉核：共用实现（与本板无板级差异，差异只在上面 [rknn].core_mask + board.json）
 src = "common/fix-rknn-core.sh"

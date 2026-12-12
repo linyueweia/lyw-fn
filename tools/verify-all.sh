@@ -78,6 +78,11 @@ for b in $(python3 common/board.py boards); do
     if python3 common/board-json-check.py "boards/$b/$f" "$b"; then :; else echo "   ✗ $b"; FAIL=1; fi
 done
 
+# LED 触发器模块：飞牛 led-set 不加载模块、也没有 ordering，这两件由构建期按
+# board.json 的 trigger 生成。生成器自测不过 = 所有用模块触发器的板都会静默不闪。
+printf '\n== LED 触发器模块生成器（common/ledconf.py）\n'
+if python3 common/ledconf.py --selftest; then :; else echo "   ✗ 自测不过"; FAIL=1; fi
+
 printf '\n== Python / shell 语法\n'
 if python3 - <<'PY'
 import ast, glob, sys

@@ -343,6 +343,13 @@ for i in c.get("enable", []) or []:
 PY
 )
 
+# 飞牛的 led-set.service 按 /boot/board.json 的 led[] 设 LED（本仓不再自带灯脚本），
+# 但它 (1) 不 modprobe 触发器模块，(2) 与 systemd-modules-load.service 没有 ordering。
+# 凡 board.json 声明的 trigger 在内核里是 =m，这两件就必须存在，否则 led-set 会
+# EINVAL 之后整条跳过（服务仍 success，灯就是不闪）。**由声明自动推导，所有板通用**：
+# 用 timer/oneshot/netdev 的板自动补上，用 heartbeat/default-on 的板一件不生成。
+python3 "$ROOT/common/ledconf.py" "$BD" "$ROOT_MNT" || fail "LED 触发器模块预加载生成失败"
+
 if truthy "$(bget assemble.anchor_fstab)"; then
     UUID="${NEW_FS_UUID:-$(blkid -p -s UUID -o value "${LOOP}p2" 2>/dev/null || true)}"
     [[ -n "$UUID" ]] || fail "读不到 p2 文件系统 UUID"

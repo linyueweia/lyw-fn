@@ -130,47 +130,75 @@ python3 -c "import fcntl,os;fd=os.open('/dev/i2c-4',os.O_RDWR);fcntl.ioctl(fd,0x
 
 ## 面板 LED 与 NPU 钉核（2026-12-12）
 
-### 绿灯常亮不闪 → 两次才修好：DTB 写 `timer` 只是**一半**
+### 绿灯常亮不闪 → 修了三次才懂"该谁负责"
 
-第一版（2026-12-12 上午）：出厂 dump 的 LED 节点是 `default-on`，所以绿灯常亮。
+**第一版（2026-12-12 上午）**：出厂 dump 的 LED 节点是 `default-on`，所以绿灯常亮。
 把 `gpio-leds/led-green`（label `LIGHT_BOARD_BLUE`）改成 `linux,default-trigger = "timer"`，
-`dts-gate.sh` 判 trigger ∈ {timer, heartbeat} 也绿了 —— **但实机二验仍然是常亮不闪**。
+`dts-gate.sh` 判 trigger ∈ {timer, heartbeat} 也绿了 —— **实机二验仍然常亮**。
 
-第二版（同日晚）：根因不是 DTB 写错，而是 **`timer` 触发器的 delay 没有 DT 绑定**。
-内核注册 LED 时 `blink_delay_on / blink_delay_off` 都是 0，而核心逻辑对 0/0 的处理是
-**solid-on（常亮）**，不是"闪"：
+**第二版（同日晚）**：根因不在 DTB。`timer` 的 `blink_delay_on/off` **没有 DT 绑定**，
+内核注册 LED 时两者都是 0，而核心逻辑对 0/0 的处理是 **solid-on（常亮）**，不是"闪"。
+于是自己写了用户态 `led-blink.sh` 开机写 delay —— 装好后服务 `enabled`+`active`、日志还打勾，
+**灯却只是偶尔短闪**。
 
-| DTB 里写的 | 触发器 | delay | 实机表现 |
-|---|---|---|---|
-| `default-on`（原厂） | 无 | — | 常亮 |
-| `timer` | timer | 0/0 | **常亮（和没改一样）** |
-| `timer` + 开机写 `delay_on/off` | timer | 500/500 | 闪 |
+**第三版（同日夜，TF 实机三验）—— 查出两件先前不知道的事**：
 
-所以"闪"这件事**必须有用户态**：`common/led-blink.sh` + `common/led-blink.service`
-开机读 `/boot/board.json` 的 `led[]`（sysfs / trigger / delay_on / delay_off），写进
-`/sys/class/leds/<sysfs>/`，写完**回读 trigger 与 delay**，不符就退 1（`systemctl --failed` 里可见）。
-写不进的兜底链：timer → heartbeat → 失败报错；heartbeat 无参，空载时跳得慢但**会跳**。
+1. **飞牛自己就有一套**：`led-set.service` → `/usr/trim/bin/system_setled.sh`，
+   它**也读 `/boot/board.json` 的 `led[]`**，也支持 `timer`。我们一直在重复造轮子。
+2. **字段名是 `delayon` / `delayoff`，没有下划线**：
+   ```bash
+   delayon=$(jq -r ".led[$i].delayon // empty" "$BOARD_JSON")   # 飞牛取的是这两个键
+   ```
+   我们按 `delay_on` / `delay_off` 写，`jq` 取到空串 → `[ -n "$delayon" ]` 不成立 →
+   **一个 delay 都不写** → 0/0 常亮，而日志照样打 `configured successfully`。
+3. **它还要求模块已在位**：`echo "$trigger" > .../trigger` 返回非 0 时，它只打一行
+   `Skipping trigger 'timer' ... due to missing kernel module` 然后**跳过整条 LED**，
+   而服务状态仍是成功。本仓 `CONFIG_LEDS_TRIGGER_TIMER=m`，开机没人加载它。
 
-**不刷机也能验**（这三行就是"闪"的全部要素）：
+所以最终形态是「**把控制权还给飞牛，我们只补它缺的两样**」：
+
+| 件 | 作用 |
+|---|---|
+| `board.json` 的 `led[]`：`delayon` / `delayoff`（本例 200/200）+ `default: 1` | 飞牛按它设置 |
+| **`common/ledconf.py`**（构建期按 `led[].trigger` 自动生成） | 落 `/etc/modules-load.d/fnos-ledtrig.conf`（模块在 `sysinit.target` 前就位）与 `/etc/systemd/system/led-set.service.d/10-after-ledtrig-module.conf`（补 `After=systemd-modules-load.service` —— 上游 unit 与 modules-load 之间**没有 ordering**） |
+| ~~`common/led-blink.{sh,service}`~~ | **已删除**：同一节点不要两个负责点 |
+
+> 这两件**不是 ai-733 专属**：`ledconf.py` 读板级 `board.json` 的 `trigger` 决定要不要生成 ——
+> `timer`/`oneshot`/`netdev` 这类模块触发器自动补上；`heartbeat`/`default-on`/`disk-activity`
+> 这些内建的板（DC-A588、H88K）一件都不生成。将来任何新板写了模块类 trigger 都自动生效，
+> 板级不写一行声明。
+
+**不刷机也能验**：
 
 ```bash
-ls /sys/class/leds/                                   # 有 LIGHT_BOARD_BLUE 说明 LED 已注册
-cat /sys/class/leds/LIGHT_BOARD_BLUE/trigger           # 方括号里是当前生效的 trigger
-echo timer > /sys/class/leds/LIGHT_BOARD_BLUE/trigger
-echo 500   > /sys/class/leds/LIGHT_BOARD_BLUE/delay_on
-echo 500   > /sys/class/leds/LIGHT_BOARD_BLUE/delay_off   # ← 灯从这里开始闪
+cat /sys/class/leds/LIGHT_BOARD_BLUE/trigger          # 方括号里应是 timer
+cat /sys/class/leds/LIGHT_BOARD_BLUE/delay_on         # 应是 200（飞牛按 board.json 写的）
+sudo systemctl restart led-set.service                # 日志应出现 configured successfully 且无 Warning
+mount | grep /boot                                    # 确认 led-set 读的是这份 board.json
 ```
 
-判据（这次补的是**会红的那一条**，不是又一条"写得对"）：
+判据（都是**会红的那一条**，不是"写得对"）：
 
-- `common/board-json-check.py`：`trigger = timer` 的板，`delay_on/delay_off` 必须是正数，
-  否则判红并写明"0/0 = 常亮"（自带 `--selftest`：timer 带 delay 绿 / 不带红 / heartbeat 绿）；
-- `gates/dts-gate.sh`：产物 DTB 的 trigger ∈ {timer, heartbeat}，回退成 `default-on` 判红
+- `common/board-json-check.py`：`trigger = timer` 时必须 `delayon/delayoff` 为正数；
+  **并且出现 `delay_on`/`delay_off` 键就直接判红**（飞牛读不到它），
+  自测 4 例：带 delayon 绿 / 不带红 / 写成 delay_on 红 / heartbeat 绿；
+- `gates/dts-gate.sh`：产物 DTB 的 trigger ∈ {timer, heartbeat}，回退 `default-on` 判红
   （`refs/` 下的原厂真件不要求 —— 它本来就该是 default-on）；
-- `common/image-gate.sh`：`led-blink.sh` / `.service` / enable 符号链接按通用注入判据核 sha 与权限。
+- `common/image-gate.sh`：上面两个 conf 与 enable 符号链接按通用注入判据核 sha 与权限。
 
-> 教训写在 `docs/pitfalls/`：**"声明得对"和"机器上真发生"是两类事实**。
-> 前两次门禁全绿时，灯的物理状态没有任何一条判据在看 —— 判据只读了我们自己的声明。
+实机自证（TF 上真重启一次，`journalctl` 摘录）：
+
+```
+[    3.456301] systemd-modules-load: Inserted module 'ledtrig_timer'   ← 模块先就位
+20:27:40     Starting led-set.service
+20:27:42     LED 'WORK-LED' configured successfully                    ← 无 Warning
+trigger=timer  delay_on=200  delay_off=200                             ← 开机即生效
+采样 0111100001110000…                                                 ← 4亮4灭, 0.4s 一周期
+```
+
+> 教训：**"声明得对"和"机器上真发生"是两类事实**，而**"我实现了"和"本该由谁实现"是两类责任**。
+> 前几次门禁全绿时，灯的物理状态没有任何一条判据在看 —— 判据只读了我们自己的声明；
+> 而"再写一份自己的实现"让一个问题有了两个负责点，反而更难收敛。
 
 ### NPU `core_mask` 钉死到 `NPU_CORE_ALL`
 

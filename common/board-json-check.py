@@ -50,7 +50,7 @@ led = [%s]
     try:
         os.makedirs(os.path.join(t, "boards", "bx", "assets"))
         toml_line = ('{ name = "X", sysfs = "XLED", trigger = "timer", '
-                     'delay_on = 500, delay_off = 500 }')
+                     'delayon = 200, delayoff = 200 }')
         jp = os.path.join(t, "boards", "bx", "assets", "board.json")
 
         def run(led, line=toml_line):
@@ -64,14 +64,24 @@ led = [%s]
             return rc, err.getvalue() + out.getvalue()
 
         rc, msg = run([{"name": "X", "sysfs": "XLED", "trigger": "timer",
-                        "delay_on": 500, "delay_off": 500}])
+                        "delayon": 200, "delayoff": 200}])
         if rc != 0:
-            fails.append(f"正例（timer + delay 500/500）被误判红：{msg.strip()}")
+            fails.append(f"正例（timer + delayon/delayoff 200/200）被误判红：{msg.strip()}")
         rc, msg = run([{"name": "X", "sysfs": "XLED", "trigger": "timer"}])
         if rc == 0:
             fails.append("负例（timer 不带 delay = 常亮）没被抓到 —— 这条判据等于不存在")
         elif "常亮" not in msg:
             fails.append(f"负例红了但没说清原因（应提到 0/0 = 常亮）：{msg.strip()}")
+        # 这一条是实机代价换来的：我们曾把字段写成 delay_on/delay_off，
+        # 飞牛 led-set.service 用 jq 取 .delayon/.delayoff 取到空串，静默不写 delay，
+        # 而且日志照样打 "configured successfully" —— 只有判据能抓住这个错名。
+        rc, msg = run([{"name": "X", "sysfs": "XLED", "trigger": "timer",
+                        "delay_on": 200, "delay_off": 200}])
+        if rc == 0:
+            fails.append("负例（写成 delay_on/delay_off 的错字段名）没被抓到 —— "
+                         "飞牛根本读不到它，灯会常亮")
+        elif "delayon" not in msg:
+            fails.append(f"错字段名红了但没指出正确键名：{msg.strip()}")
         rc, msg = run(
             [{"name": "X", "sysfs": "XLED", "trigger": "heartbeat"}],
             line='{ name = "X", sysfs = "XLED", trigger = "heartbeat" }')
@@ -84,7 +94,7 @@ led = [%s]
         print("✗ " + f, file=sys.stderr)
     if fails:
         return 1
-    print("✓ board-json-check 自测通过（正例 1 / 负例 1 / heartbeat 1）")
+    print("✓ board-json-check 自测通过（正例 1 / 负例 2 / heartbeat 1）")
     return 0
 
 
@@ -157,21 +167,29 @@ def main(argv) -> int:
                 errs.append(f"led[{want.get('sysfs')}].{k} 应为 {v!r}（实际 {hit.get(k)!r}）")
 
     # LED 触发器的语义坑（2026-12-12 AI733 实机：DTB 写了 timer，灯照样常亮不闪）。
-    # timer 的 blink_delay_on/off 没有 DT 绑定，注册时是 0/0，而 0/0 的语义是「常亮」。
-    # 所以「声明了 timer」必须连 delay 一起声明正数，否则这条声明是空话 ——
-    # 灯闪不闪在截图上看起来正常，只能在这里把它变成一条会红的规则。
+    # 两层，缺一层都不闪：
+    #   ① timer 的 blink_delay_on/off 没有 DT 绑定，注册时是 0/0，而 0/0 的语义是「常亮」；
+    #   ② 写 delay 的是**飞牛自己的** led-set.service（/usr/trim/bin/system_setled.sh），
+    #      它用 jq 取 `.delayon` / `.delayoff`（**无下划线**）。我们曾按 `delay_on` 写，
+    #      它取到空串 → 一个 delay 都不写 → 常亮，而日志照样打 "configured successfully"。
+    # 所以这条判据同时查「有没有正 delay」与「键名对不对」，否则一声不响地错。
     for it in d.get("led") or []:
         if not isinstance(it, dict):
             continue
         if (it.get("trigger") or "") == "timer":
+            wrong = sorted(k for k in ("delay_on", "delay_off") if k in it)
+            if wrong:
+                errs.append(
+                    f"led[{it.get('sysfs')}] 用了 {wrong} —— 飞牛 led-set.service 读的是 "
+                    "delayon/delayoff（无下划线），这两个键它看不见，LED 会停在 0/0 = 常亮")
             try:
-                blink = int(it.get("delay_on")) > 0 and int(it.get("delay_off")) > 0
+                blink = int(it.get("delayon")) > 0 and int(it.get("delayoff")) > 0
             except (TypeError, ValueError):
                 blink = False
             if not blink:
                 errs.append(
-                    f"led[{it.get('sysfs')}] trigger=timer 但 delay_on/delay_off 不是正数"
-                    f"（实际 {it.get('delay_on')!r}/{it.get('delay_off')!r}）"
+                    f"led[{it.get('sysfs')}] trigger=timer 但 delayon/delayoff 不是正数"
+                    f"（实际 {it.get('delayon')!r}/{it.get('delayoff')!r}）"
                     " —— 内核按 0/0 = 常亮处理，灯不会闪；要么给正整数，要么改用 heartbeat")
 
     for want in spec.get("fan", []) or []:

@@ -338,6 +338,48 @@ PY
 )
 python3 "$ROOT/common/rootfs-ops.py" assert "$P2" "${ARGS[@]}" && ok "mask / 注入 / enable 自证全部通过" || bad "rootfs 自证未通过（见上）"
 
+# LED 触发器模块：飞牛自己的 led-set.service 不 modprobe 模块，与 modules-load 之间
+# 也没有 ordering。凡 board.json 声明的 trigger 在内核里是 =m，镜像里就必须有
+# modules-load.d/fnos-ledtrig.conf + led-set 的 ordering drop-in（由 common/ledconf.py
+# 在组装期按声明生成）。这里做**反证**：生成器失效、或有人删了那两件，必须红。
+BJ="$(bget board_json.file)"
+if [[ -n "$BJ" && -f "$BD/$BJ" ]]; then
+    LED_NEED="$(python3 - "$BD/$BJ" "$ROOT" <<'PY'
+import os
+import sys
+sys.path.insert(0, sys.argv[2] + "/common")
+from ledconf import plan
+try:
+    need, unknown = plan(sys.argv[1])
+except Exception as e:          # board.json 解析不了，交给上面 board-json-check 去红
+    print("")
+    raise SystemExit(0)
+print("UNKNOWN:" + ",".join("%s=%s" % x for x in unknown) if unknown else " ".join(need))
+PY
+)"
+    case "$LED_NEED" in
+        UNKNOWN:*)
+            bad "LED trigger 不在已知名单（$LED_NEED）—— 补 common/ledconf.py 的 MODULES/BUILTIN"
+            ;;
+        "")
+            ok "LED trigger 全是内建 → 不需要预加载（led-set 自己就能设）"
+            ;;
+        *)
+            ML="$P2/etc/modules-load.d/fnos-ledtrig.conf"
+            DR="$P2/etc/systemd/system/led-set.service.d/10-after-ledtrig-module.conf"
+            for m in $LED_NEED; do
+                if grep -qx "$m" "$ML" 2>/dev/null; then ok "LED 模块预加载含 $m"
+                else bad "缺 $m 的预加载（$ML 不存在或缺行）—— led-set 会 EINVAL 跳过，灯静默不闪"; fi
+            done
+            if grep -q '^After=systemd-modules-load.service' "$DR" 2>/dev/null; then
+                ok "led-set 有 After=systemd-modules-load.service（顺序钉死）"
+            else
+                bad "缺 led-set 的 ordering drop-in（$DR）—— 并行启动会抢在模块加载前"
+            fi
+            ;;
+    esac
+fi
+
 if truthy "$(bget assemble.anchor_fstab)" && [[ -f "$P2/etc/fstab" ]]; then
     UUID="$(blkid -p -s UUID -o value "${LOOP}p2" 2>/dev/null || true)"
     ROOT_LINE="$(awk '$2=="/" && $1 !~ /^#/ {print $1}' "$P2/etc/fstab" | head -1)"

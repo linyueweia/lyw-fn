@@ -14,9 +14,10 @@
       "name": "WORK-LED",
       "sysfs": "LIGHT_BOARD_BLUE",
       "trigger": "timer",
-      "delay_on": 500,
-      "delay_off": 500,
-      "note": "面板绿灯：原厂 DTB 是 default-on（常亮不闪）。本仓 DTB 改 timer，但 timer 的 delay 没有 DT 绑定 —— 内核按 0/0 处理，0/0 就是常亮，所以 DTB 改完仍然不闪（2026-12-12 实机二验）。必须由 fnos-led-blink.sh 开机写 delay_on/off 才会闪；这里给 500/500。sysfs 名取 DTS 的 label。"
+      "note": "面板绿灯：由飞牛自带的 led-set.service(/usr/trim/bin/system_setled.sh) 按本文件设置。字段名必须是 delayon/delayoff —— 飞牛 jq 取的是这两个键，写成 delay_on/off 它读不到，timer 就会停在 0/0=常亮。timer 触发器是模块(CONFIG_LEDS_TRIGGER_TIMER=m)，由 /etc/modules-load.d/fnos-ledtrig.conf 在 early 阶段加载。",
+      "delayon": 200,
+      "delayoff": 200,
+      "default": 1
     }
   ],
   "fan": [
