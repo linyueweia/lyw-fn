@@ -173,12 +173,22 @@ EOS
     fi
 
     # ③ 比较器本身必须会红：把 need_root 调用删掉，uid 就不该是 0
-    sed 's/^need_root /: need_root /' "$T/probe.sh" >"$T/probe2.sh"
-    out="$(bash "$T/probe2.sh" alpha 2>&1)" || true
-    if [[ "$out" != "UID=0 ARGS="* ]]; then
-        echo "  ✓ 不提权时 uid 不是 0（证明确实是 need_root 起的作用）"; ok=$((ok+1))
+    #
+    #    【2026-12-13 修】当前 EUID 已是 0 时，这一例在物理上无法成立：去掉
+    #    need_root 也还是 root，测不出「是不是 need_root 起的作用」。以前这里判红，
+    #    于是**任何以 root 直接跑 verify-all 的机器**（NAS 用户很多就是 root 登录）
+    #    都会得到一条假红 —— 判据一旦假红，人就学会忽略它，等于自己失效
+    #    （docs/pitfalls/01-判据自己失效.md）。正确行为是 skip 并明说，不是判红。
+    if [[ "${EUID:-$(id -u)}" -eq 0 ]]; then
+        echo "  ⓘ 跳过「不提权时 uid≠0」：当前已是 root（跳过≠通过；此项只在非 root 宿主上可验）"
     else
-        echo "  ✗ 去掉 need_root 后仍是 root —— 说明测试环境本身就是 root，判据没意义"; bad=$((bad+1))
+        sed 's/^need_root /: need_root /' "$T/probe.sh" >"$T/probe2.sh"
+        out="$(bash "$T/probe2.sh" alpha 2>&1)" || true
+        if [[ "$out" != "UID=0 ARGS="* ]]; then
+            echo "  ✓ 不提权时 uid 不是 0（证明确实是 need_root 起的作用）"; ok=$((ok+1))
+        else
+            echo "  ✗ 去掉 need_root 后仍是 root —— 判据失效（非 root 宿主上不该出现）"; bad=$((bad+1))
+        fi
     fi
 
     rm -rf "$T" 2>/dev/null || python3 -c 'import shutil,sys;shutil.rmtree(sys.argv[1])' "$T"
