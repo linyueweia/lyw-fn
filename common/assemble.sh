@@ -107,8 +107,24 @@ else
     else
         cp -f "$SRC" "$PAYLOAD"
     fi
-    GOT="$(sha256sum "$PAYLOAD" | awk '{print $1}')"
-    if [[ -n "$PAYLOAD_SHA" && "$GOT" != "$PAYLOAD_SHA" ]]; then fail "载荷 sha256 不符：期望 $PAYLOAD_SHA 实得 $GOT"; fi
+    # [payload].sha256 的语义 = **最终喂给 payload-inject 的那段字节**：
+    #   没有 src_offset → 整份（如 ai-733：gzip 解压后喂进镜像的字节）；
+    #   有 src_offset   → 从该偏移切片之后（如 K1/T68M 的 first32m 件，头部是 GPT 区）。
+    # 2026-12-12 run #18：K1/T68M 在这里红 —— 源件明明是对的（sha256_source 已过），
+    # 校验却拿整份去比切片 sha，把对的判成错的。误报的代价是有人去改契约，
+    # 而契约是对的。
+    SRC_OFF_CHK="$(bget payload.src_offset)"; [[ -n "$SRC_OFF_CHK" ]] || SRC_OFF_CHK=0
+    if [[ "$SRC_OFF_CHK" -gt 0 ]]; then
+        GOT="$(tail -c +$((SRC_OFF_CHK + 1)) "$PAYLOAD" | sha256sum | awk '{print $1}')"
+        if [[ -n "$PAYLOAD_SHA" && "$GOT" != "$PAYLOAD_SHA" ]]; then
+            fail "载荷 sha256 不符（已按 src_offset=$SRC_OFF_CHK 切片）：期望 $PAYLOAD_SHA 实得 $GOT"
+        fi
+    else
+        GOT="$(sha256sum "$PAYLOAD" | awk '{print $1}')"
+        if [[ -n "$PAYLOAD_SHA" && "$GOT" != "$PAYLOAD_SHA" ]]; then
+            fail "载荷 sha256 不符：期望 $PAYLOAD_SHA 实得 $GOT"
+        fi
+    fi
     ok "载荷就位（$(stat -c%s "$PAYLOAD") B, sha256 ${GOT:0:16}…）"
 fi
 
