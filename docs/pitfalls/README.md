@@ -9,6 +9,7 @@
 | [02](02-Windows换行与替换.md) | Windows 换行 | `\n` 模式匹配不到 CRLF，替换静默不生效 |
 | [03](03-systemd与mask.md) | systemd / mask | 裸服务名 stat 不到就"静默跳过"；masked 的 SysV 仍被算存在 |
 | [04](04-DTS与NPU.md) | DTS / NPU | LED 常亮、core_mask 钉错，两者都**不报错**，只表现为"怪" |
+| [05](05-单侧断言.md) | 单侧断言 | 查了「声明↔镜像」，没人查「脚本↔镜像」；门禁全绿而镜像起不来 |
 
 ## 与门禁的对应关系
 

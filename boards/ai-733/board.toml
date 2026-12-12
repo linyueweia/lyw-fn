@@ -40,10 +40,13 @@ window = 16777216
 require_magic = ["RKNS@0x8000", "FIT@0x800000"]
 
 [env]
-# boot.scr 实测读 ${prefix}armbianEnv.txt；fnEnv.txt 也写一份，换 boot.scr 版本不至于落空。
+# 真契约以 refs/fnos-boot/boot.scr 为准（common/bootscr-parse.py 现场解析，别信注释也别信文档）：
+#   读 ${prefix}fnEnv.txt、按 ${kernelfile} 取件、DTB 走 ${prefix}dtb/${fdtfile}。
+# ⇒ 主控是 fnEnv.txt；armbianEnv.txt 只是换 boot.scr 版本时的兜底（本版脚本不读它 = 非生效件，
+#   装配时 common/p1-contract.sh 会把它标出来，不算红）。
 # 底稿永远是基镜像自带那份，只改 fdtfile/kernelfile（整份覆盖会黑屏，见 docs）。
 files = ["fnEnv.txt", "armbianEnv.txt"]
-kernel_name = "Image"          # boot.scr 加载 ${prefix}Image，内核必须落在这个名字上（裸 arm64 Image）
+kernel_name = "Image"          # ⇒ env 里写 kernelfile=Image（裸 arm64 Image），脚本按这个名字取件
 unset = ["initrdfile"]
 [env.set]
 soc = "rk3588"                 # 部分 boot.scr 用 soc 决定 serial_port=ttyS2，不设则 console 哑掉
@@ -108,9 +111,6 @@ wants = "sysinit.target.wants"
 # 用户态 rknnlite 默认 NPU_CORE_AUTO（随机挑核）；本板 DTB 三核聚合 → 钉 ALL。
 # 实现是共享的 common/fix-rknn-core.sh（读 /boot/board.json 的 npu[0].core_mask）。
 core_mask = "all"
-
-[hooks]
-p1 = "hooks/p1-post.sh"
 
 [gates]
 dts = ["gates/dts-gate.sh"]

@@ -10,7 +10,7 @@ fnOS 硬件真值来自已在本板成功启动的第三方固件；其余文件
 | `rk3588-ai-733-armbian.dtb` | `armbian/dts/rk3588-ai-733.dtb` | 旁证 |
 | `rk3588-ai-733-armbian.dts` | 上述 DTB 反编译 | 旁证文本 |
 | `fnos-boot/boot.cmd` | 官方基镜像 p1 `/boot.cmd`（4724 B） | **引导契约真值**：读 `fnEnv.txt`、`root=PARTUUID(p2)`、内核名来自 `kernelfile` |
-| `fnos-boot/boot.scr` | 官方基镜像 p1 `/boot.scr`（4796 B legacy uImage） | 判据输入：`tools/bootscr-parse.py` 直接从它解析契约，防止再被旧文档带偏 |
+| `fnos-boot/boot.scr` | 官方基镜像 p1 `/boot.scr`（4796 B legacy uImage） | 判据输入：`common/bootscr-parse.py` 直接从它解析契约，防止再被旧文档带偏 |
 | `fnos-boot/fnEnv.txt` | 官方基镜像 p1 `/fnEnv.txt`（97 B） | 官方键基线：**只有 kernelfile**，没有 fdtfile / soc / rootfstype |
 | `fnos-boot/base-board.json` | 官方基镜像 p1 `/board.json`（115 B） | 官方通用板型 `generic,rockchip`，本仓装配时整体替换 |
 
@@ -19,7 +19,7 @@ fnOS 硬件真值来自已在本板成功启动的第三方固件；其余文件
 > 2026-12-11 更正：本目录原先归档的 `armbianEnv.txt + boot.cmd`（读 `${prefix}armbianEnv.txt`、
 > 加载 `${prefix}Image`）**不是**飞牛基镜像的引导链，是 arbmian 变体。按它推出的
 > 「写 fnEnv 无效 / 必须造 Image / rootdev 决定挂根」三条结论全部作废。现归档件取自
-> 官方基镜像 p1 实名文件，`boot.scr` 与 `boot.cmd` 同源，`tools/bootscr-parse.py`
+> 官方基镜像 p1 实名文件，`boot.scr` 与 `boot.cmd` 同源，`common/bootscr-parse.py`
 > 每次装配都从镜像里的 boot.scr 重新解析，不依赖本文档。
 
 ## 硬件真值升级（2026-12-11，fnOS 能启动固件实机裁定）

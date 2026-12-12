@@ -39,6 +39,7 @@ run "换盘身份负例自测"            python3 common/reuuid-sync.py --selfte
 run "DTS 语法门负例自测"          python3 common/dts-lint.py --selftest
 run "镜像门禁负例自测"            bash common/image-gate.sh --selftest
 run "NPU 钉核判据负例自测"        python3 common/rknn-core-gate.py --selftest
+run "引导契约反查负例自测"        bash common/p1-contract.sh --selftest
 
 # 仓内静态材料（通用五类）：所有板共用一份判据
 run "仓内静态材料门禁"            bash common/repo-static.sh

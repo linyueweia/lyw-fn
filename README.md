@@ -71,6 +71,7 @@ common/
   fetch-base.sh       # 基镜像（fnnas-base-images 产线发布件）
   payload-inject.py   # 载荷窗口注入（长度/尺寸/魔数三重硬约束）
   env-edit.py         # 引导 env 的 read-modify-write（唯一实现）
+  p1-contract.sh      # 反查 boot.scr 真契约，与 [env] 双向自证（所有板共用，装配阶段无条件跑）
   rootfs-ops.py       # mask / 注入 / enable / fstab 锚定（唯一实现）
   identity.sh         # 换盘身份（fs UUID + PARTUUID + boot.scr CRC 重签）
   manifest.py         # 装配清单（门禁对照用）
@@ -102,12 +103,12 @@ docs/pitfalls/        # 统一坑库（飞牛线）
 
 ## 标准范式（以 `dc-a588` 为基线，八条）
 
-这八条是「什么样的适配才算合规」的判据；**每条都有机器门禁**，不是口号：
+这九条是「什么样的适配才算合规」的判据；**每条都有机器门禁**，不是口号：
 
 | # | 标准 | 谁判 |
 |---|---|---|
 | S1 | 载荷=整段前缀件，`url + sha256` 钉死，从 `17408` 写，不碰母本 GPT | `board.py`（offset 必 17408）+ `image-gate.sh`③ |
-| S2 | env 用 read-modify-write：底稿取镜像自带，只改 `fdtfile`/`kernelfile` | `env-edit.py` + `board.py`（禁写 fdtfile/kernelfile） |
+| S2 | env 用 read-modify-write：底稿取镜像自带，只改 `fdtfile`/`kernelfile`；**且必须与 boot.scr 真契约一致** | `env-edit.py` + `board.py`（禁写 fdtfile/kernelfile）+ `p1-contract.sh`（反向查脚本读哪份 env） |
 | S3 | rootfs 只 mask/注入/enable/fstab，**不换内核、不换包源** | `rootfs-ops.py` + `image-gate.sh`⑤ |
 | S4 | 板级事实只在 `board.toml`；有判断的逻辑只在 `hooks/` 且被 `[hooks]` 声明 | `contract-gate.py`（共享层禁按板名分支）+ `board.py`（钩子文件必须在） |
 | S5 | DTB 判据接收 `$OUT/<dtb>`，不读仓内 `dist/`；同 SoC 有参照件就走 `[gates].parity` | `build-dtb.sh` + `board.py` |
@@ -150,6 +151,7 @@ python3 tools/contract-gate.py && python3 tools/plan-boards.py
 | 契约 | `common/board.py verify` + `tools/contract-gate.py` | 字段缺失/走样、工作流孤儿、共享层按板名分支、legacy 板没写偏离清单 |
 | 仓位 | `common/repo-static.sh` + `boards/<id>/gates/repo-static.sh` | eMMC 劫持路径、厂商 PARTUUID、extlinux 残留、整链大件、固定 `/tmp` 名 |
 | DTB | `common/build-dtb.sh` + `boards/*/gates/` | SoC 级串不对、节点缺失、panfrost/panthor 抢绑、/chosen 带 bootargs |
+| 引导 | `common/p1-contract.sh` | boot.scr 要读的 env 缺失、我们写的 env 全都不生效、生效那份的 `fdtfile` 指向别的 DTB、内核名与脚本口径分叉 |
 | 镜像 | `common/image-gate.sh` | GPT、载荷窗口逐字节、三件落盘、mask 双形态、注入件 sha/mode、fstab 锚定 |
 | 编排 | `tools/plan-boards.py` + `tools/workflow-plan-lint.py` | 依赖 skipped 连带假绿、浅克隆分片失效、生成物漂移 |
 
