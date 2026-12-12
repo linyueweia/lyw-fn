@@ -6048,7 +6048,15 @@
 		led-green {
 			label = "LIGHT_BOARD_BLUE";
 			gpios = <0x171 0x0e 0x00>;
-			linux,default-trigger = "default-on";
+			/* 原厂 dump 是 "default-on" → 面板绿灯**常亮不闪**（2026-12-12 实机反馈）。
+			 * 改成 timer：500ms 亮 / 500ms 灭，稳定可见的闪。
+			 * 不用 heartbeat：它按 CPU 负载跳，空载时几乎看不出在闪。
+			 * 不刷机也能先验：
+			 *   echo timer > /sys/class/leds/LIGHT_BOARD_BLUE/trigger
+			 *   echo 200 > /sys/class/leds/LIGHT_BOARD_BLUE/delay_on
+			 *   echo 800 > /sys/class/leds/LIGHT_BOARD_BLUE/delay_off
+			 */
+			linux,default-trigger = "timer";
 		};
 		led-red {
 			label = "LIGHT_BOARD_YELLOW";
