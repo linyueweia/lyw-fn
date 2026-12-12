@@ -215,10 +215,11 @@ fi
 
 # ── 3c) boot.scr 真契约反查（双向自证，五板统一，不再各写一份钩子）─────────
 # 上一步写的是「我们以为该写的」；这一步读 boot.scr 问「它实际读哪份 env、
-# 加载哪个内核名」。两侧不一致时，上面所有写入都是静默无效的（AI733 2026-12-11）。
+# 加载哪个内核名、按哪个 soc 选串口。」两侧不一致时，上面所有写入都是静默无效的（AI733 2026-12-11）。
 echo "  · 反查引导契约：boot.scr → env / 内核 / DTB"
 FN_BOOT_MNT="$BOOT_MNT" FN_ENV_FILES="$ENV_FILES" \
     FN_FDTFILE="${FDT_PREFIX}${DTB_NAME}" FN_KERNEL_NAME="$(bget env.kernel_name)" \
+    FN_SOC="$(bget soc)" \
     bash "$ROOT/common/p1-contract.sh" || fail "引导契约双向自证未通过"
 
 HOOK_P1="$(bget hooks.p1)"

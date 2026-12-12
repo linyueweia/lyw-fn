@@ -151,7 +151,7 @@ python3 tools/contract-gate.py && python3 tools/plan-boards.py
 | 契约 | `common/board.py verify` + `tools/contract-gate.py` | 字段缺失/走样、工作流孤儿、共享层按板名分支、legacy 板没写偏离清单 |
 | 仓位 | `common/repo-static.sh` + `boards/<id>/gates/repo-static.sh` | eMMC 劫持路径、厂商 PARTUUID、extlinux 残留、整链大件、固定 `/tmp` 名 |
 | DTB | `common/build-dtb.sh` + `boards/*/gates/` | SoC 级串不对、节点缺失、panfrost/panthor 抢绑、/chosen 带 bootargs |
-| 引导 | `common/p1-contract.sh` | boot.scr 要读的 env 缺失、我们写的 env 全都不生效、生效那份的 `fdtfile` 指向别的 DTB、内核名与脚本口径分叉 |
+| 引导 | `common/p1-contract.sh` | boot.scr 要读的 env 缺失、我们写的 env 全都不生效、生效那份的 `fdtfile` 指向别的 DTB、内核名与脚本口径分叉、按 `$soc` 分支却没给 `soc=`（串口哑掉） |
 | 镜像 | `common/image-gate.sh` | GPT、载荷窗口逐字节、三件落盘、mask 双形态、注入件 sha/mode、fstab 锚定 |
 | 编排 | `tools/plan-boards.py` + `tools/workflow-plan-lint.py` | 依赖 skipped 连带假绿、浅克隆分片失效、生成物漂移 |
 

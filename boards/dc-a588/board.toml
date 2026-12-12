@@ -34,6 +34,10 @@ require_magic = ["RKNS@0x8000", "FIT@0x800000"]
 files = ["fnEnv.txt"]
 unset = ["initrdfile"]
 [env.set]
+# boot.scr 按 $soc 分支选串口与 load_addr；缺 soc 时 consoleargs 会拼成
+# "console=,1500000"（串口静默哑掉，看着像没起来）。值必须与上面的 [soc] 一致 ——
+# 装配时 common/p1-contract.sh 会把这两个值钉在一起判。
+soc = "rk3588"
 extraargs = "cma=256M"
 
 [assemble]

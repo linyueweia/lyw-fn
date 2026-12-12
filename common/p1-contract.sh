@@ -15,12 +15,15 @@
 #   ③ 真生效那份 env 的 fdtfile 必须指向本次装的 DTB（指向别的 = 白装，红）
 #   ④ 内核：${kernelfile} 式 → 每份生效 env 的 kernelfile 值必须在 p1；
 #      字面名（Image/vmlinuz*）→ 该文件必须在 p1，且与契约 env.kernel_name 一致。
+#   ⑤ 脚本按 $soc 分支选串口/load_addr → 生效 env 必须真有 soc= 且等于契约 soc。
+#      缺 soc 时 bootstrap 会把 console 拼成 "console=,1500000"（串口静默哑掉，
+#      实机表现像「根本没起来」），而装配过程不报错。
 #
 # 用法（装配器调用；也可手动对着已挂载的 p1 跑）：
 #   FN_BOOT_MNT=<p1挂载点> FN_ENV_FILES=fnEnv.txt,armbianEnv.txt \
-#   FN_FDTFILE=rockchip/rk3588-ai-733.dtb FN_KERNEL_NAME=Image \
+#   FN_FDTFILE=rockchip/rk3588-ai-733.dtb FN_KERNEL_NAME=Image FN_SOC=rk3588 \
 #   bash common/p1-contract.sh
-#   bash common/p1-contract.sh --selftest      # 判据自身 10 例，无需镜像/无需 root
+#   bash common/p1-contract.sh --selftest      # 判据自身 13 例，无需镜像/无需 root
 #
 # 退出码：0 = 通过（或不可判定项已计数+写原因）；1 = 有红；2 = 用法错
 set -uo pipefail
@@ -39,8 +42,8 @@ contract() {  # contract <boot.scr> → stdout key=value，rc 非 0 表示解析
     python3 "$PARSER" "$1" 2>/dev/null
 }
 
-check() {   # check <p1> <声明文件列表(逗号)> <期望 fdtfile> <契约 kernel_name>
-    local P1="$1" FILES="$2" WANT_FDT="$3" WANT_KN="$4"
+check() {   # check <p1> <声明文件列表(逗号)> <期望 fdtfile> <契约 kernel_name> <契约 soc>
+    local P1="$1" FILES="$2" WANT_FDT="$3" WANT_KN="$4" WANT_SOC="${5:-}"
     local SCR="$P1/boot.scr"
 
     [[ -f "$SCR" ]] || { bad "p1 没有 boot.scr —— 无法反查引导契约（官方引导链是 boot.scr → env）"; return; }
@@ -138,12 +141,34 @@ check() {   # check <p1> <声明文件列表(逗号)> <期望 fdtfile> <契约 k
         esac
     done
 
+    # ⑤ 脚本按 $soc 分支时，生效 env 必须真的给 soc
+    if [[ "$(cvg USES_SOC)" == "1" ]]; then
+        local -a SRC=()
+        if (( ${#LIVE[@]} > 0 )); then SRC=("${LIVE[@]}"); else SRC=("${RD[@]}"); fi
+        local sv found=""
+        for ef in "${SRC[@]:-}"; do
+            [[ -n "$ef" ]] || continue
+            sv="$(sed -n 's/^soc=//p' "$P1/$ef" | head -1)"
+            [[ -n "$sv" ]] && { found="$sv"; break; }
+        done
+        if [[ -z "$found" ]]; then
+            bad "boot.scr 按 \$soc 分支选串口/load_addr，但生效 env 里没有 soc= —— console=serial|both 时 consoleargs 会变成 \"console=,1500000\"（串口哑掉，看着像没起来）"
+            echo "      修法：board.toml 加 [env.set] soc = \"${WANT_SOC}\"" >&2
+        elif [[ -n "$WANT_SOC" && "$found" != "$WANT_SOC" ]]; then
+            bad "env 里 soc=$found，契约 soc=$WANT_SOC —— 脚本会按 $found 的口径选串口/load_addr，与本板不符"
+        else
+            ok "soc=$found（脚本按它选 console/load_addr）"
+        fi
+    else
+        skip "boot.scr 不用 \$soc 分支（不分架构选串口），未核对 soc= 键"
+    fi
+
     if (( ${#RD[@]} == 0 )); then
         skip "脚本没列 env 文件，无法判断哪份生效（fdtfile/kernelfile 三项核对未做）"
     fi
 }
 
-# ── 判据自测：10 例（正 1 / 负 8 / 记账 1），纯文本 boot.scr，无需镜像与 root ─────
+# ── 判据自测：13 例（正 2 / 负 9 / 记账 2），纯文本 boot.scr，无需镜像与 root ─────
 selftest() {
     local T n=0 f=0
     T="$(mktemp -d)"; trap 'rm -rf "$T" 2>/dev/null || true' RETURN
@@ -159,6 +184,11 @@ selftest() {
 bootargs=root=${rootdev} rw
 load ${devtype} ${devnum}:1 ${kernel_addr_r} ${prefix}${kernelfile}
 load ${devtype} ${devnum}:1 ${fdt_addr_r} ${prefix}dtb/${fdtfile}
+booti ${kernel_addr_r} - ${fdt_addr_r}'
+    # 一份按 $soc 分支选串口、读 fnEnv.txt、按 ${kernelfile} 取件的脚本（官方 boot.cmd 真实形态）
+    S_SOC='test $soc = "rk3588" && setenv serial_port "ttyS2"
+if test -e ${devtype} ${devnum}:1 ${prefix}fnEnv.txt; then env import -t ${devnum}:1 ${prefix}fnEnv.txt; fi
+load ${devtype} ${devnum}:1 ${kernel_addr_r} ${prefix}${kernelfile}
 booti ${kernel_addr_r} - ${fdt_addr_r}'
     # 一份读 armbianEnv.txt、直接加载 Image 的脚本（换基镜像版本后的形态）
     S_AB='env import -t ${devnum}:1 ${prefix}armbianEnv.txt
@@ -227,6 +257,27 @@ bootm ${loadaddr}'
     check "$T/p1i" "fnEnv.txt" "rockchip/rk3588-t.dtb" "" >/dev/null 2>&1
     (( BAD == 0 && SKIPPED > 0 )) && sp "不可判定项被计数（跳过≠通过）" || sf "跳过没记账（BAD=$BAD SKIP=$SKIPPED）"
 
+    # ⑩ 负例：脚本按 $soc 分支，但 env 没给 soc（console 会拼成 "console=,1500000"）
+    mk p1k "$S_SOC"
+    printf 'fdtfile=rockchip/rk3588-t.dtb\nkernelfile=Image\n' > "$T/p1k/fnEnv.txt"
+    printf 'x' > "$T/p1k/Image"
+    BAD=0; check "$T/p1k" "fnEnv.txt" "rockchip/rk3588-t.dtb" "" "rk3588" >/dev/null 2>&1
+    (( BAD > 0 )) && sp "脚本按 \$soc 分支但 env 缺 soc → 红（串口哑掉）" || sf "缺 soc 没抓到"
+
+    # ⑪ 正例：env 给了 soc 且与契约一致
+    mk p1l "$S_SOC"
+    printf 'fdtfile=rockchip/rk3588-t.dtb\nkernelfile=Image\nsoc=rk3588\n' > "$T/p1l/fnEnv.txt"
+    printf 'x' > "$T/p1l/Image"
+    BAD=0; check "$T/p1l" "fnEnv.txt" "rockchip/rk3588-t.dtb" "" "rk3588" >/dev/null 2>&1
+    (( BAD == 0 )) && sp "soc 与契约一致 → 绿" || sf "正例被误判（BAD=$BAD）"
+
+    # ⑫ 负例：env 的 soc 与契约不符（脚本会按错的口径选串口/load_addr）
+    mk p1m "$S_SOC"
+    printf 'fdtfile=rockchip/rk3588-t.dtb\nkernelfile=Image\nsoc=rk3568\n' > "$T/p1m/fnEnv.txt"
+    printf 'x' > "$T/p1m/Image"
+    BAD=0; check "$T/p1m" "fnEnv.txt" "rockchip/rk3588-t.dtb" "" "rk3588" >/dev/null 2>&1
+    (( BAD > 0 )) && sp "soc 与契约不符 → 红" || sf "soc 错值没抓到"
+
     # 比较器本身必须会红：把正例打坏后必须红（防止 check 恒为绿）
     mk p1j "$S_FN"
     printf 'fdtfile=rockchip/WRONG.dtb\nkernelfile=Image\n' > "$T/p1j/fnEnv.txt"
@@ -250,8 +301,9 @@ P1="${FN_BOOT_MNT:?需要 FN_BOOT_MNT（p1 挂载点）}"
 FILES="${FN_ENV_FILES:-fnEnv.txt}"
 WANT_FDT="${FN_FDTFILE:-}"
 WANT_KN="${FN_KERNEL_NAME:-}"
+WANT_SOC="${FN_SOC:-}"
 
-check "$P1" "$FILES" "$WANT_FDT" "$WANT_KN"
+check "$P1" "$FILES" "$WANT_FDT" "$WANT_KN" "$WANT_SOC"
 
 if (( BAD > 0 )); then
     echo "  ✗ p1 引导契约未通过（红 $BAD 项，跳过 $SKIPPED 项）" >&2
