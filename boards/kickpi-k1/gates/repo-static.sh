@@ -76,6 +76,22 @@ if grep -q 'modules/wifi-src.tar.gz' "$BD/hooks/pre-build.sh" 2>/dev/null \
 else
     bad "默认路径不是仓内 wifi 源码包：pre-build.sh 未指向 modules/wifi-src.tar.gz 或该包缺失"
 fi
+# 钩子引用的板内件必须真的在板根（不是 hooks/ 下）。
+# run #21：build-modules.sh 里写 $(dirname "$0")/modules/src/maxio.c（= hooks/modules/…），
+# 件实际在 boards/kickpi-k1/modules/…；而 `||` 把第一次失败吞掉，gate 阶段全绿，
+# 直到 CI 真装配才报 cp: cannot stat。
+if [[ -f "$BD/modules/src/maxio.c" ]]; then
+    good "树外模块源码在位（modules/src/maxio.c）"
+else
+    bad "缺 modules/src/maxio.c（maxio.ko 编不出来，双千兆口没有驱动）"
+fi
+if awk '$0 !~ /^[[:space:]]*#/ && /hooks\/modules|\$\(dirname "\$0"\)\/modules/ {found=1} END{exit !found}' \
+        "$BD/hooks/build-modules.sh" 2>/dev/null; then
+    bad "build-modules.sh 仍按 hooks/ 相对路径找件（应为 \${FN_BOARD_DIR}/modules/… 或 ../modules/…）"
+else
+    good "钩子里的板内件路径指向板根"
+fi
+
 [[ $FAIL -eq 0 ]] && good "无废弃件 / 无构建期联网依赖"
 
 echo "------------------------------------------------"

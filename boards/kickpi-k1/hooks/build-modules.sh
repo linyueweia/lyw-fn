@@ -183,7 +183,12 @@ echo
 echo "==== 3) 编译 maxio.ko ===="
 MD="$WORK/maxio"
 mkdir -p "$MD"
-cp "$(dirname "$0")/src/maxio.c" "$MD/maxio.c" 2>/dev/null || cp "$(dirname "$0")/modules/src/maxio.c" "$MD/maxio.c"
+# 源码在【板根】modules/src/，不是 hooks/ 下面。旧仓是顶层 modules/，搬进板目录后
+# 这一行没跟着改，`||` 又把第一次失败吞掉，报错落在 cp 的 stderr 上（run #21）。
+# 不走 `||` 静默兜底：缺件就该当场说清楚缺哪个。
+MODSRC="${FN_BOARD_DIR:-$(dirname "$0")/..}/modules/src/maxio.c"
+[[ -f "$MODSRC" ]] || { echo "✗ 缺 maxio.c：$MODSRC" >&2; exit 1; }
+cp "$MODSRC" "$MD/maxio.c"
 printf 'obj-m += maxio.o\n' > "$MD/Makefile"
 make "${MAKEFLAGS_COMMON[@]}" M="$MD" >/dev/null 2>&1 || make "${MAKEFLAGS_COMMON[@]}" M="$MD" 2>&1 | tail -12
 cp "$MD/maxio.ko" "$OUT/" && echo "  ✓ maxio.ko"

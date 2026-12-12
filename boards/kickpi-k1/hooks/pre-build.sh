@@ -18,5 +18,10 @@ WIFI_SRC=""
 if [[ -f "$FN_BOARD_DIR/modules/wifi-src.tar.gz" ]]; then
     WIFI_SRC="$FN_BOARD_DIR/modules/wifi-src.tar.gz"
 fi
+# 前置件先断言：这类「路径写错」不会在 gate 阶段暴露，要等 CI 真装配才炸
+# （run #21：cp: cannot stat .../hooks/modules/src/maxio.c）
+for f in "$FN_BOARD_DIR/modules/src/maxio.c" "$FN_BOARD_DIR/modules/wifi-src.tar.gz"; do
+    [[ -f "$f" ]] || { echo "✗ 缺板级构建件：$f" >&2; exit 1; }
+done
 bash "$FN_BOARD_DIR/hooks/build-modules.sh" "$BASE" "$OUTDIR" "$WIFI_SRC"
 echo "  ✓ 模块产物: $(ls -1 "$OUTDIR"/*.ko 2>/dev/null | wc -l) 个 .ko → $OUTDIR"
