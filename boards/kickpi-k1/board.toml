@@ -55,8 +55,18 @@ extraargs = "cma=256M"        # 官方 R5S 同款口径；改值前先对官方 
 [assemble]
 remove_extlinux = true
 anchor_fstab = true
-mask = ["nut-monitor", "nut-server", "exim4"]
-must_not_mask = ["pwm-fancontrol", "networking"]
+# 本板【没有对应硬件】的服务：无 UPS（nut-*）/ exim4 未配置 / 无 SATA 盘（smartmontools）/
+# 风扇是 GPIO 控制而非 pwm-fancontrol（实机：该单元起不来，一直 failed 刷日志）/
+# ifupdown 残留（本镜像由 NetworkManager + fnOS network_service 管网，
+# /etc/network/interfaces 根本不存在 → networking.service 每次开机报
+# "ifup: couldn't open interfaces file"，把网口真正的报错埋掉）。
+# 这几条过去写在 hooks/rootfs.sh 里"存在才 mask"，但它们的**集合是静态的**，
+# 静态事实就该进契约 —— 钩子只保留"SysV 脚本也要认"这类实现细节。
+# ∅ 反面：契约必须留一条**负向断言**，否则下一份副本可以悄悄把网管关掉。
+mask = ["nut-monitor", "nut-server", "exim4", "smartmontools", "pwm-fancontrol", "networking"]
+# 绝不能 mask 的：NetworkManager 是 K1 唯一网管（两个千兆口全靠它）；
+# 没有了它，前面 maxio/dwmac_rk 加载得再对也没网。
+must_not_mask = ["NetworkManager"]
 
 [hooks]
 pre_build = "hooks/pre-build.sh"
