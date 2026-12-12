@@ -166,6 +166,9 @@ bash common/image-gate.sh ai-733 out/ai-733/<img>
 
 实机验收见各板 `docs/`（原仓配方原样保留，含串口判据与急救路径）。
 
+坑库：[`docs/pitfalls/`](docs/pitfalls/README.md) —— 每条都必须能落到一条会红的判据上
+（"跳过 ≠ 通过"、"误报 = 等于没有"、"钉错 core_mask 不报错只超时"）。
+
 ## 与旧仓的对应关系
 
 见 [`docs/迁移对照.md`](docs/迁移对照.md)。旧仓已冻结为「实机记录 + 载荷源」，
