@@ -1,0 +1,75 @@
+#==========================================================================
+# NSY G68 Plus（RK3568B2，双千兆 + RTL8367S + MT7916 WiFi）飞牛 fnOS 板级契约
+#
+# 真值口径（严格遵守框架 SOP）：
+#   · DTS 来源 = 飞牛官方内核树 unifreq/linux-6.18.y @109d134 自带的
+#     arch/arm64/boot/dts/rockchip/rk3568-nsy-g68-plus.dts（同树、可编译、可追溯），
+#     拷进 dts/ 作为板级源；不是从 iNextOS 6.1 线抄来的字符串。
+#   · 板级硬件事实（双 RGMII 网口 / RTL8367S / MT7916 PCIe / 灯 / 串口）
+#     用原厂 SPI 真值 dts（refs/*.factory-spi.dts，734 节点提取件）交叉复核。
+#   · 载荷 = 第三方 G68 飞牛固件 fnos_Mainland-PE_arm_1.1.31_nsy-g68-plus_1353.img
+#     的首 32MiB 前缀切片 [17408:17408+32MiB]（同 K1/H88K/T68M 用第三方引导件的先例）；
+#     仅作硬件引导事实，不引入那套镜像的 DTS/rootfs/脚本。产地与指纹见 uboot/README.md。
+#
+# 注意：桌面那份第三方镜像不是本仓适配件，只作载荷与真值来源，绝不整棵抄它。
+#==========================================================================
+id = "g68-plus"
+name = "NSY G68 Plus（RK3568）"
+soc = "rk3568"
+model_id = "nsy,g68-plus"
+model_name = "NSY-G68 AX3000 Router"
+
+[base]
+label = "NSY-G68-Plus"
+repo = "linyueweia/fnnas-base-images"
+asset = "fnnas-official-arm64-image_rockchip.img.gz"
+tag = "latest"
+
+[dtb]
+name = "rk3568-nsy-g68-plus.dtb"
+dts = "dts/rk3568-nsy-g68-plus.dts"
+
+[kernel]
+repo = "https://github.com/unifreq/linux-6.18.y.git"
+ref = "109d13482cec190ee0032b3c3a40693c9d7e54a1"   # DTS 源的同树钉住提交
+
+[payload]
+# 32MiB 全量前缀件切片：有效载荷从文件 0 起（已切好），按 offset=17408 写进镜像窗口。
+# file 是 [17408:17408+32MiB] 的切片，因此不再另给 src_offset；两个指纹分别钉「喂进去的字节」与「源镜像前缀」。
+file = "uboot/g68-fnos-first32m.bin"
+sha256 = "24ab27e4abc2120e74f41629fd871b803b824003c3d8494ab712ccea3406c775"   # 喂进镜像的字节（切片）
+sha256_source = "023da7cd74161a6c1a7703c834c03caac3face6172e348486f39d029fa78b8af"   # 源镜像前 [0, 17408+32MiB)
+offset = 17408
+window = 33554432
+require_magic = ["RKNS@0x8000", "FIT@0x800000"]
+
+[env]
+files = ["fnEnv.txt"]
+unset = ["initrdfile"]
+[env.set]
+# boot.scr 按 $soc 分支选串口与 load_addr；缺 soc 会拼成 console=,1500000（串口静默哑掉）。
+soc = "rk3568"
+extraargs = "cma=256M"
+
+[assemble]
+remove_extlinux = true
+anchor_fstab = true
+# 本板无 UPS / exim4 未配置，mask 掉；绝不能 mask 的是网管与风扇：
+# RTL8367S 五口交换靠内核 DSA 驱动，NetworkManager 管桥/WAN；风扇服务保留。
+mask = ["nut-monitor", "nut-server", "exim4"]
+must_not_mask = ["NetworkManager", "pwm-fancontrol"]
+
+[board_json]
+file = "assets/board.json"
+model_id = "nsy,g68-plus"
+model_name = "NSY-G68 AX3000 Router"
+require = ["led"]
+# DTS 灯节点 led-power（gpio0 PC4，default-state=on）；trigger 按飞牛接口写。
+led = [{ sysfs = "led-power", trigger = "default-on" }]
+
+[rknn]
+# RK3568 单核 NPU，无可钉的多核形态 —— 显式表态不适用（同 K1/T68M 口径）。
+omit_reason = "RK3568 单核 NPU，无多核形态可钉；钉核脚本只服务 RK3588 三核板。"
+
+[gates]
+dts = ["gates/dts-gate.sh"]

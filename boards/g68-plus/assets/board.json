@@ -1,0 +1,12 @@
+{
+  "model": {
+    "id": "nsy,g68-plus",
+    "name": "NSY-G68 AX3000 Router"
+  },
+  "led": [
+    {
+      "sysfs": "led-power",
+      "trigger": "default-on"
+    }
+  ]
+}
