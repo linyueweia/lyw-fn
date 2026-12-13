@@ -38,7 +38,9 @@ ref = "109d13482cec190ee0032b3c3a40693c9d7e54a1"   # DTS 源的同树钉住提�
 # file 是 [17408:17408+32MiB] 的切片，因此不再另给 src_offset；两个指纹分别钉「喂进去的字节」与「源镜像前缀」。
 file = "uboot/g68-fnos-first32m.bin"
 sha256 = "24ab27e4abc2120e74f41629fd871b803b824003c3d8494ab712ccea3406c775"   # 喂进镜像的字节（切片）
-sha256_source = "023da7cd74161a6c1a7703c834c03caac3face6172e348486f39d029fa78b8af"   # 源镜像前 [0, 17408+32MiB)
+# 仓内件已是切好的有效载荷：源件 == 喂进镜像的那段，两个指纹相等（同 dc-a588 口径）。
+# 装配器 sha256_source 校验的是仓内件本身，不是源整机镜像的前缀。
+sha256_source = "24ab27e4abc2120e74f41629fd871b803b824003c3d8494ab712ccea3406c775"
 offset = 17408
 window = 33554432
 require_magic = ["RKNS@0x8000", "FIT@0x800000"]
