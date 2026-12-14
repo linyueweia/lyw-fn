@@ -1,0 +1,113 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * Embedfire LubanCat-4 V1（EBF410116V1R2，RK3588S）—— 官方飞牛 fnOS 板级设备树
+ *
+ * 来源与裁定（2026-12-14，全部有据可查）：
+ *   · 基础 = 目标飞牛内核树（unifreq/linux-6.18.y）自带的 rk3588s-lubancat-4.dts
+ *     （野火官方人员提交上游的主线版，924 行，SoC 级全部由树打底）。
+ *     V1（EBF410116）与 EBF410068 外设拓扑完全一致 —— 野火 vendor 树（lbc-develop-6.1）
+ *     里 rk3588s-lubancat-4-v1.dts 就是 base 的薄壳（include + model 覆盖 + 2 个 DSI
+ *     pinctrl），故本文件同样走"include 树自带版 + 只写差异"路线（h88k 式薄壳）。
+ *   · 板级事实唯一裁判 = 野火官方 Debian12 镜像（lubancat-rk3588-debian12-lite-
+ *     20260904_update.img）p1 /dtb/rk3588s-lubancat-4-v1.dtb（vendor 6.1.99 能启动
+ *     真板的真值件，反编译存 refs/）。硬件资料：规格书 V1.2.1 + EBF410116V1R2
+ *     硬件变更通知（电源/ESD 级，不动外设拓扑）+ CPU 变更通知（RK3588S→S2 仅
+ *     影响摄像头，软件全兼容，compatible 仍 rockchip,rk3588）。
+ *
+ * 与树自带版的差异（每条都有出处，无一照抄）：
+ *   1. gmac1 delay：**不做覆盖，沿用飞牛树自带定义**（用户口径：飞牛官方内核树
+ *      有定义就用树里的）。背景（2026-12-14 四方考证，完整证据链见 docs/README.md）：
+ *      野火 vendor 5.10/6.1/出厂 DTB 与主线 patch 提交版 = rgmii-rxid + tx_delay=0x1b；
+ *      主线 torvalds 合入版 = rgmii + 无 delay（review 后改）；飞牛树
+ *      （unifreq，2026-05-13 先于主线合入，ophub PR#125）= rgmii-rxid +
+ *      tx_delay=0x00/rx_delay=0x1b。四方各不相同，本仓以目标树为准 ——
+ *      飞牛树自带版就是"飞牛官方的做法"，树内野火其它板（lubancat-5 等）
+ *      也是同风格自成体系。
+ *   2. mini PCIe 通道切 SATA：pcie2x1l2 与 sata0 共用 combphy0_ps，二选一
+ *      （规格书 4.5.10：该口可复用 msata，走 SATA 3.0）。用户口径 = 插 msata
+ *      SSD，故 sata0 okay + pcie2x1l2 disabled，成对决策写进门禁。
+ *      （官方 Debian 6.1 factory 默认 PCIe 模式；插 WiFi 网卡与 msata 互斥。）
+ *   3. /chosen 只写 stdout-path，绝不写 bootargs —— root 由引导器现场取 UUID
+ *      （厂商 SDK 硬编码 root=PARTUUID=614e0000-0000 的挂根事故 never again）。
+ *   4. 加速器全家桶 include 飞牛树自带 rk3588-vngpu.dtsi + rk3588-vgnpu-supply.dtsi
+ *      （dc-a588/h88k 同款口径）：GPU=rockchip,rk3588-mali-csf + arm,mali-valhall
+ *      （飞牛 rkgpu_bifrost_csf.ko of_match），NPU=rockchip,rk3588-rknpu 三核一体 +
+ *      四 bank IOMMU，媒体=mpp-srv/rkvdec-v2/rkvenc。树自带版未开任何加速器，
+ *      全部由这两个 dtsi 补齐。
+ *   5. 不写 /memory（u-boot fdt_fixup_memory 注入，官方口径）。
+ *   6. 无 fiq-debugger（unifreq 树本就没有），uart2 直出 ttyS2。
+ */
+
+/dts-v1/;
+
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/pinctrl/rockchip.h>
+#include "rk3588s-lubancat-4.dts"
+#include "rk3588-vngpu.dtsi"
+#include "rk3588-vgnpu-supply.dtsi"
+
+/ {
+	model = "Embedfire LubanCat-4 V1";
+	compatible = "embedfire,rk3588s-lubancat-4-v1", "rockchip,rk3588";
+
+	chosen {
+		stdout-path = "serial2:1500000n8";
+	};
+};
+
+/* ══════════════════════════════════════════════════════════════════════
+ * rk806 电压轨 mem 双标签补齐（树内同风格，真值背书）：
+ *   · 树自带 rk3588s-lubancat-4.dts 的 rk806 内联段已给 npu/cpu_lit 轨挂
+ *     *_mem_s0 双标签（vdd_npu_mem_s0/vdd_cpu_lit_mem_s0），但漏了
+ *     GPU（DCDC_REG1）/VDEnc（DCDC_REG4）两轨；而飞牛树 rk3588-vgnpu-supply.dtsi
+ *     恰恰引用 vdd_gpu_mem_s0 / vdd_vdenc_mem_s0（dc-a588 同款依赖）。
+ *   · 原厂 Debian DTB 真值的 regulator aliases 表（refs/ 反编译
+ *     11929/11934 行）证明这两条 mem 轨与核心轨同源：
+ *     vdd_gpu_mem_s0 = .../DCDC_REG1，vdd_vdenc_mem_s0 = .../DCDC_REG4。
+ *   · dtc 对按路径重声明节点执行合并（仅追加标签、属性原样保留，
+ *     本仓 t4 用例已验证），故此处只补标签、零属性改动。
+ * ══════════════════════════════════════════════════════════════════════ */
+&{/spi@feb20000/pmic@0/regulators} {
+	vdd_gpu_mem_s0: dcdc-reg1 { };
+	vdd_vdenc_mem_s0: dcdc-reg4 { };
+};
+
+/* gmac1 delay：不做覆盖 —— 飞牛树自带定义（rgmii-rxid + tx_delay=0x00/rx_delay=0x1b）
+ * 就是本板 gmac1 的"飞牛官方做法"（用户口径）。四方考证与取舍见 docs/README.md。 */
+
+/* mini PCIe 通道（combphy0_ps）二选一：本板口径 = msata SSD（SATA 3.0）。
+ * 官方 6.1 factory 里 sata0=disabled/pcie2x1l2=okay（PCIe 模式，插 WiFi 网卡）；
+ * 我们按用户口径反转 —— sata0 okay、pcie2x1l2 disabled，成对写进门禁。 */
+&sata0 {
+	status = "okay";
+};
+
+&pcie2x1l2 {
+	status = "disabled";
+};
+
+/* eMMC：按原厂 Debian DTB 真值（refs/ 反编译 sdhci@fe2e0000 段）补齐
+ * hs400-1_8v + hs400-enhanced-strobe（树自带版只配了 hs200，真板跑
+ * HS400 Enhanced Strobe 是更稳更快的官方口径）。no-sdio/no-sd/
+ * full-pwr-cycle-in-suspend 亦为 factory 真值属性，一并补上。 */
+&sdhci {
+	mmc-hs400-1_8v;
+	mmc-hs400-enhanced-strobe;
+	no-sdio;
+	no-sd;
+	full-pwr-cycle-in-suspend;
+};
+
+/* GPU compatible 显式覆盖（dc-a588 同款，注释亦同源）：
+ * 飞牛厂商 GPU 模块 rkgpu_bifrost_csf.ko 的 of_match 在 6.18 线是
+ * rockchip,rk3588-mali-csf / arm,mali-valhall（lyw-hk 实机 strings 取证）。
+ * 这两个串必须避开（本内核 defconfig 里 DRM_PANFROST=m、DRM_PANTHOR=m，
+ * of_match 是先注册先绑，不看 compatible 书写顺序）：
+ *   arm,mali-bifrost     → panfrost 抢绑，GPU 全黑；
+ *   arm,mali-valhall-csf → panthor 抢绑，与 BSP 模块互斥。
+ * vngpu.dtsi 原值正是 arm,mali-bifrost，所以这里必须显式覆盖，不能沿用。 */
+&gpu {
+	compatible = "rockchip,rk3588-mali-csf", "arm,mali-valhall";
+	power-off-delay-ms = <200>;
+	status = "okay";
+};

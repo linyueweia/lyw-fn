@@ -1,0 +1,65 @@
+# LubanCat-4 V1（EBF410116V1R2，RK3588S）—— 官方飞牛 fnOS 适配
+
+## 四事实
+
+| 项 | 值 | 出处 |
+|---|---|---|
+| SoC | RK3588S（2024/06 起换 RK3588S2，**仅摄像头接口差异，软件全兼容**，compatible 仍 `rockchip,rk3588`） | 野火《CPU 变更通知 20240701》+《RK3588S 与 RK3588S2 差异说明》：S2 只把一组 MIPI D/C-PHY CSI_RX 换成 DPHY，PCB 与外设零改动，NAS 外设全部不受影响 |
+| 硬件资料 | 规格书 V1.2.1 + EBF410116V1R2 硬件变更通知（20260428，电源/ESD/RTC-alarm 级，**不动外设拓扑**）+ 原理图 EBF410116V1R2_SCH_20251107（本地 `D:/Hermes/work/lubancat4/hardware/`） | 野火官网 OSS 直链下载 |
+| 板级真值 | 野火官方 Debian12 镜像 p1 `/dtb/rk3588s-lubancat-4-v1.dtb`（vendor 6.1.99，能启动真板） | `refs/`（SHA256SUMS 钉死） |
+| 目标内核 | unifreq/linux-6.18.y —— **树自带 `rk3588s-lubancat-4.dts`**（2026-05-13 合入，先于主线） | SoC 级全部由树打底 |
+
+## 板级硬件画像（规格书 + factory 真值）
+
+- **千兆 ×1**：GMAC1 + 板载 PHY JL2101B-N040C（RGMII）
+- **存储**：eMMC（hs400es）+ TF 卡；**mini PCIe 复用 msata（SATA 3.0）**
+- **USB**：1×USB3.0 HOST + 3×USB2.0 HOST（CH334F HUB 转四路）+ Type-C（USB2/3 OTG，复用 DP）
+- **无板载 WiFi**：mini PCIe 可选模块；**与 msata 互斥**（pcie2x1l2 与 sata0 共用 combphy0_ps，二选一）
+- **风扇**：2Pin 5V PWM0 控制；**LED**：PWR 红（电源）+ SYS 绿（GPIO4_B5 低有效 heartbeat）
+- 串口 UART2（1500000n8）；PMIC RK806（system-power-controller）；RTC HYM8563
+
+## 本板关键决策（每条有出处）
+
+1. **DTS 形态**：include 树自带 `rk3588s-lubancat-4.dts`（V1 与 EBF410068 外设
+   拓扑一致 —— 野火 vendor 树里 V1 就是 base 的薄壳）+ `rk3588-vngpu.dtsi`
+   + `rk3588-vgnpu-supply.dtsi`（飞牛厂商媒体/GPU/NPU 全家桶）。板级只写
+   model/compatible、chosen、msata 决策三处差异。
+2. **gmac1 delay 不覆盖**（用户口径：飞牛树有定义就用树里的）。四方考证
+   （vendor 0x1b / 主线提交版 0x1b / 主线合入版 rgmii 无 delay / 飞牛树
+   tx 0x00+rx 0x1b）见 `refs/README.md`，门禁钉死树版三值防漂移。
+3. **mini PCIe = msata 模式**（用户要插 msata SSD）：`sata0` okay +
+   `pcie2x1l2` disabled，成对断言。官方出厂是 PCIe 模式，这是本板与
+   factory 真值唯一**有意**的行为差异，代价是不能再插 WiFi 网卡。
+4. **u-boot 载荷**：野火官方镜像拆包构造（RKNS idblock + FIT），三魔数
+   自证 + 五步验证链，见 `uboot/README.md`。
+5. **风扇曲线 16C 起转 / 42C 全速**（用户口径）：temp_div=350 把真实
+   16..42C 映射到飞牛 fancontrol 的 45..120C 感知区间（dc-a588 同款配方）。
+6. LED 由飞牛接管：board.json 声明 `sys_status_led`（跟 6.18 树 DTB 实名，
+   注意 vendor 叫 sys_led，两个名不一样），`led-set.service` 首启接管。
+
+## 目录
+
+```
+board.toml            板级契约（唯一真源）
+dts/rk3588s-lubancat-4-v1.dts       板级设备树（树打底 + 三处差异）
+assets/board.json     飞牛用户态板级配置（LED/风扇/NPU）
+gates/dts-gate.sh     DTB 硬门禁（唯一入口）
+uboot/lubancat4-first16m.bin        16MiB 载荷（构造+验证链见 uboot/README.md）
+uboot/SHA256SUMS
+refs/                 官方真值件（dtb×2 + factory dts + boot.scr）
+refs/SHA256SUMS / README.md         四方考证与事实提取结论
+```
+
+## 与骨架的差异
+
+- 无 `assets/*-set-mac.sh`（单网口，RK efuse 派生 MAC 由 u-boot 提供；
+  若实机 MAC 漂移再补 set-mac —— 上板验收项）
+- 无树外模块（K1 式 OTA 自愈包不适用：JL2101 在 6.18 树内建）
+- 载荷是"构造件"而非"切片件"（官方 update.img 无现成盘前缀，按
+  parameter.txt 构造 GPT 前缀区 + 官方引导链拼装，全过程五步验证）
+
+## 诚实边界
+
+- 门禁绿 ≠ 实机能起：本板尚未上板（verified=false）。上板验收单：
+  串口 ttyS2 出 log → 千兆协商 → msata SSD 识别 → LED 呼吸接管 →
+  风扇 16C 起转 → MAC 稳定性。

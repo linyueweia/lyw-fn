@@ -1,0 +1,168 @@
+#==========================================================================
+# 每板一个工作流 —— 生成物：由 tools/genboard.py 从本模板渲染，手改即被门禁判红。
+#
+# 为什么生成而不是手抄：5 块板的编排 95% 相同，手抄必然漂移（7 仓时代同一段
+# 编排出过 6 个版本）。板级事实只在 boards/<id>/board.toml，编排只在
+# build.yml + 本模板，两边由 tools/workflow-plan-lint.py --parity 逐步骤钉着。
+#
+# 为什么单板工作流不带 push / schedule：带了就会 push 一次触发两份文件，
+# 同一块板的 DTB 验两遍、门禁跑两遍，白烧 runner。push 分片归 build.yml。
+#==========================================================================
+name: 飞牛 · LubanCat-4 V1（RK3588S）（lubancat-4-v1）
+
+on:
+  workflow_dispatch:
+    inputs:
+      task:
+        description: "auto=验 DTB 后出镜像 / check=只跑门禁 / dtb=只编 DTB / image=直接出镜像"
+        type: choice
+        default: auto
+        options: [auto, check, dtb, image]
+      base_tag:
+        description: "基镜像 release tag（latest=产线最新正式版）"
+        type: string
+        default: latest
+
+# contents: write 只为发 Release（上传固件），见镜像 job 最后一步。
+permissions:
+  contents: write
+
+concurrency:
+  group: fnos-lubancat-4-v1
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    name: 契约门禁（lubancat-4-v1）
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Python 版本（tomllib 需要 3.11+）
+        run: python3 -V
+
+      # 单一入口：与本地 `bash tools/verify-all.sh` 跑的是同一串判据。
+      # 分步骤各写一遍是合并前的老毛病 —— workflow 里少一条，本地绿、CI 绿，
+      # 而那条判据其实谁都没跑（7 仓时代"六环门禁"就是这么退化的）。
+      - name: 离线全仓自检（契约/生成物/仓位/判据自测/编排/语法）
+        run: bash tools/verify-all.sh
+
+      - name: 本板契约校验
+        run: python3 common/board.py verify lubancat-4-v1
+
+  dtb:
+    name: DTB 快验（lubancat-4-v1）
+    needs: gate
+    if: "!cancelled() && (inputs.task == 'auto' || inputs.task == 'dtb' || inputs.task == 'image')"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 dtc / fdtget
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq device-tree-compiler
+
+      - name: 缓存内核树
+        uses: actions/cache@v4
+        with:
+          path: .kernel
+          key: fnos-kernel-lubancat-4-v1-${{ hashFiles('boards/**/board.toml') }}
+
+      - name: 编译板级 DTB（飞牛 6.18 树）+ 板级判据
+        run: bash common/build-dtb.sh lubancat-4-v1
+
+      - name: 上传 DTB
+        uses: actions/upload-artifact@v4
+        with:
+          name: dtb-lubancat-4-v1
+          path: out/lubancat-4-v1/*.dtb
+          if-no-files-found: error
+
+  build:
+    name: 镜像构建（lubancat-4-v1）
+    needs: [gate, dtb]
+    if: "!cancelled() && inputs.task != 'check' && inputs.task != 'dtb'"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装依赖
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq device-tree-compiler parted xz-utils btrfs-progs e2fsprogs kmod
+
+      - name: 下载 DTB
+        uses: actions/download-artifact@v4
+        with:
+          name: dtb-lubancat-4-v1
+          path: out/lubancat-4-v1
+
+      - name: 取基镜像 + 装配
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          bash common/fetch-base.sh --out "out/lubancat-4-v1/.base.img" --tag "${{ inputs.base_tag }}"
+          bash common/assemble.sh lubancat-4-v1 --base "out/lubancat-4-v1/.base.img"
+
+      - name: 镜像自证
+        run: |
+          set -euo pipefail
+          LABEL="$(python3 common/board.py get lubancat-4-v1 base.label)"
+          bash common/image-gate.sh lubancat-4-v1 "out/lubancat-4-v1/fnos_Mainland-PE_arm_12_${LABEL}.img"
+
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: fnos-lubancat-4-v1
+          path: |
+            out/lubancat-4-v1/*.img.xz
+            out/lubancat-4-v1/SHA256SUMS
+            out/lubancat-4-v1/image-manifest.json
+          if-no-files-found: error
+
+      # artifact 只是「这一次运行的临时产物」：要登录才能下、默认 90 天过期。
+      # 实机验收要一个能直接点开的下载地址，所以过完自证就往 Release 发一份。
+      # tag 带 run_number：每次可追溯、互不覆盖（覆盖同名 release 等于把上一版
+      # 固件悄悄换掉，验收记录就对不上了）。用 runner 自带的 gh + GITHUB_TOKEN。
+      - name: 发布 Release（可下载固件）
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: fnos-lubancat-4-v1-r${{ github.run_number }}
+          LABEL: ${{ inputs.base_tag }}
+        run: |
+          set -euo pipefail
+          NOTES="out/lubancat-4-v1/RELEASE-NOTES.md"
+          NAME="$(python3 common/board.py get lubancat-4-v1 name)"
+          LABELNAME="$(python3 common/board.py get lubancat-4-v1 base.label)"
+          {
+            echo "板 · ${NAME}（\`lubancat-4-v1\`）"
+            echo
+            echo "- 固件: \`fnos_Mainland-PE_arm_12_${LABELNAME}.img.xz\`"
+            echo "- 基镜像 tag: \`${LABEL}\`"
+            echo "- 产物 commit: \`${GITHUB_SHA}\`"
+            echo "- 产物来源: run [#${GITHUB_RUN_NUMBER}](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})"
+            echo
+            echo "## 校验"
+            echo '```'
+            cat "out/lubancat-4-v1/SHA256SUMS"
+            echo '```'
+            echo
+            echo "## 这个固件是什么"
+            echo "官方基镜像 + 三件替换（u-boot 载荷 / 板级 DTS+DTB / 引导 env）。"
+            echo "rootfs、内核、包源、OTA 通道全部是官方的。装配细节见 \`boards/lubancat-4-v1/docs/README.md\`。"
+            echo
+            echo "## 实机验收"
+            echo "- 串口 \`console=ttyS2,1500000\`"
+            echo "- 首启检查项见该板 \`docs/\` 下的验收单"
+          } > "$NOTES"
+          gh release create "$TAG" \
+            --title "${LABELNAME}（lubancat-4-v1）· run ${GITHUB_RUN_NUMBER}" \
+            --notes-file "$NOTES" \
+            out/lubancat-4-v1/*.img.xz out/lubancat-4-v1/SHA256SUMS out/lubancat-4-v1/image-manifest.json
+          echo "✓ 已发布 $TAG"

@@ -1,0 +1,33 @@
+{
+  "model": {
+    "id": "embedfire,rk3588s-lubancat-4-v1",
+    "name": "Embedfire LubanCat-4 V1"
+  },
+  "npu": [
+    {
+      "core_mask": "all",
+      "note": "RK3588S NPU 三核一体：rknpu@fdab0000（vngpu 口径）+ 四 bank IOMMU；rknnlite 默认 AUTO 会随机挑核，首启钉 ALL"
+    }
+  ],
+  "led": [
+    {
+      "name": "SYS-LED",
+      "sysfs": "sys_status_led",
+      "trigger": "heartbeat",
+      "note": "GPIO4_B5 低有效；sysfs 必须跟 6.18 树 DTB 的 label 实名（树自带版叫 sys_status_led，vendor 叫 sys_led）"
+    }
+  ],
+  "fan": [
+    {
+      "name": "CPU-FAN",
+      "tsysfs": "/sys/class/thermal/thermal_zone0/temp",
+      "fsysfs": "/sys/devices/platform/pwm-fan/hwmon/hwmon0/pwm1",
+      "start_speed": 100,
+      "start_temp": 45,
+      "max_speed": 255,
+      "temp_div": 350,
+      "verbose": false,
+      "note": "用户口径 16C 起转 / 42C 全速：飞牛 fancontrol 满速点固定在感知温度 120C，用 -d 350 把真实 16..42C 映射到 45..120C；start_speed 100 保证起转不堵转"
+    }
+  ]
+}

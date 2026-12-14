@@ -1,0 +1,108 @@
+#==========================================================================
+# Embedfire LubanCat-4 V1（EBF410116V1R2，RK3588S）官方飞牛 fnOS 板级契约
+#
+# 适配路线：官方飞牛基镜像 + 三件替换（本框架默认路线）。
+# 板级事实唯一裁判：野火官方 Debian12 镜像（lubancat-rk3588-debian12-lite-
+# 20260904_update.img，桌面原厂件，RKFW 壳内 RKAF 拆包，MD5 校验通过）。
+# 硬件资料：野火官网规格书 V1.2.1 + EBF410116V1R2 硬件变更通知 + CPU 变更通知。
+# 详细出处见 docs/README.md 与 refs/uboot 两个 README。
+#==========================================================================
+id = "lubancat-4-v1"
+name = "LubanCat-4 V1（RK3588S）"
+soc = "rk3588"
+model_id = "embedfire,rk3588s-lubancat-4-v1"
+model_name = "Embedfire LubanCat-4 V1"
+
+[base]
+# 产物文件名：fnos_Mainland-PE_arm_12_<label>.img（官方风格，不带构建号）
+label = "LubanCat-4-V1"
+repo = "linyueweia/fnnas-base-images"
+asset = "fnnas-official-arm64-image_rockchip.img.gz"
+tag = "latest"                # latest = 产线最新正式版（排除 src-* 源档）
+
+[dtb]
+name = "rk3588s-lubancat-4-v1.dtb"
+dts = "dts/rk3588s-lubancat-4-v1.dts"
+
+[kernel]
+repo = "https://github.com/unifreq/linux-6.18.y.git"
+ref = "main"
+
+[payload]
+# 16MiB 窗口：官方 parameter.txt 布局 uboot 8MiB@8MiB，窗口恰好覆盖
+# idbloader(sector64) + uboot 分区，不碰 16MiB 起的 boot 分区。
+# 构造：野火官方 Debian update.img 拆包（rkimage.py，MD5 校验过）→
+#   RKNS idblock（FlashData=DDR init rk3588_ddr_lp4_1848M 148blk +
+#   FlashBoot loader 468blk，条目 SHA-256 按数据重算）@ sector64
+#   + uboot.img（FIT：uboot+ATF×3+OP-TEE+fdt，8MiB 恰好填满）@ 8MiB
+#   + GPT 前缀区（按官方 parameter.txt 布局构造，装配不写入，仅前缀件格式完整）。
+# 三魔数自证：GPT@512 / RKNS@0x8000 / FIT@0x800000 全部在位。
+# 构造脚本与验证链见 docs/README.md。
+file = "uboot/lubancat4-first16m.bin"
+sha256 = "5c031302fcdd41727fec885643f8c78595c619e7524179470d33d63478be279b"          # 喂进镜像的字节（[17408:] 切片）
+sha256_source = "306ae3c20b35576a2cd9a5f8ff6cfcedfe85d1fb5e1bcde7840d446a59aa5b42"  # 完整 16MiB 前缀件（源件）
+src_offset = 17408              # 头部是 GPT 前缀区（LBA0..33），注入从 LBA34 起
+offset = 17408
+window = 16777216
+require_magic = ["RKNS@0x8000", "FIT@0x800000"]
+
+[env]
+files = ["fnEnv.txt"]
+unset = ["initrdfile"]
+[env.set]
+# boot.scr 按 $soc 分支选串口与 load_addr；缺 soc 时 consoleargs 会拼成
+# "console=,1500000"（串口静默哑掉，看着像没起来）。值必须与上面的 [soc] 一致 ——
+# 装配时 common/p1-contract.sh 会把这两个值钉在一起判。
+soc = "rk3588"
+extraargs = "cma=256M"
+
+[assemble]
+remove_extlinux = true
+anchor_fstab = true
+mask = ["nut-monitor", "nut-server", "exim4"]
+# 风扇/存储/NAS 相关服务一个都不能 mask：mask pwm-fancontrol 或 networking 就是真故障
+must_not_mask = ["pwm-fancontrol", "networking"]
+
+[board_json]
+file = "assets/board.json"
+model_id = "embedfire,rk3588s-lubancat-4-v1"
+model_name = "Embedfire LubanCat-4 V1"
+require = ["led", "fan", "npu"]
+# SYS 灯（GPIO4_B5 低有效）：DTB label 为 sys_status_led（6.18 树自带版命名），
+# sysfs 必须跟 DTB 实名，否则飞牛 jq 取空 → 灯停在初始态还打成功日志。
+led = [{ sysfs = "sys_status_led", trigger = "heartbeat" }]
+# pwm 风扇：16C 起转 / 42C 全速 —— 飞牛 fancontrol 满速点固定在感知温度 120C，
+# temp_div=350 把真实 16..42C 映射到 45..120C（dc-a588 同款已验证配方）；
+# start_speed=100 保证起转不堵转。
+fan = [{ name = "CPU-FAN", tsysfs = "/sys/class/thermal/thermal_zone0/temp", fsysfs = "/sys/devices/platform/pwm-fan/hwmon/hwmon0/pwm1", start_speed = 100, start_temp = 45, max_speed = 255, temp_div = 350 }]
+npu = [{ core_mask = "all" }]
+
+# ── 板级件 ────────────────────────────────────────────────────────────────
+# NPU 三核：DTB 按 vngpu 口径（rknpu 三核一体 + 四 bank IOMMU）已配齐；
+# 用户态 rknnlite 默认 NPU_CORE_AUTO（随机挑核），首启 oneshot 钉成 ALL。
+[[inject]]
+src = "common/fix-rknn-core.sh"
+dst = "/usr/local/sbin/fnos-fix-rknn-core.sh"
+mode = "0755"
+
+[[inject]]
+src = "common/fix-rknn-core.service"
+dst = "/etc/systemd/system/fnos-fix-rknn-core.service"
+mode = "0644"
+
+[[enable]]
+unit = "fnos-fix-rknn-core.service"
+wants = "multi-user.target.wants"
+
+[[enable]]
+unit = "pwm-fancontrol.service"
+wants = "sysinit.target.wants"
+
+[rknn]
+# NPU 钉核：用户态 rknnlite 默认 NPU_CORE_AUTO（随机挑核），必须按 DTB 的核形态钉死。
+# 实现只有一份（common/fix-rknn-core.sh + common/fix-rknn-core.service），板级差异只有这一个字段。
+# 判据：common/rknn-core-gate.py 会核对「DTB 的核形态」与这里的声明是否一致。
+core_mask = "all"
+
+[gates]
+dts = ["gates/dts-gate.sh"]
