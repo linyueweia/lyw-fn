@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * fnos-display.dtsi —— LubanCat-4 V1（RK3588S）显示/硬件加速层
+ *
+ * 为什么需要这一层（2026-12-17 实机取证）：
+ *   飞牛内核树 base（rk3588s-lubancat-4.dts）继承 rk3588-base.dtsi，VOP 与 HDMI
+ *   全部是 status=disabled 的 SoC 骨架（无 endpoint）。后果：
+ *     · rockchip-drm display-subsystem probe 报
+ *       "[drm:rockchip_drm_platform_probe] *ERROR* No available vop found"
+ *     · /dev/dri 整个目录不生成，/sys/class/drm 只有 rknpu.ko 注册的 card0
+ *     · 飞牛 libhwinfo.so 检测 GPU 靠 /dev/dri/renderD*，mediasrv.log 明确
+ *       "/dev/dri not existed" → 系统设置里弹 4×「没有可用的硬件加速设备」
+ *
+ * 修法口径 = 本仓 DC-A588 / H88K 已实机调通的成熟做法（同飞牛 6.18 内核树、
+ * 同 rk3588-base.dtsi 命名）：开 VOP + VOP IOMMU + HDMI0 + hdptxphy0，
+ * 并用 vp0 ↔ hdmi0、hdmi0_out ↔ hdmi-connector 补齐显示链 endpoint。
+ * 开 VOP 后 rockchip-drm probe 成功 → /dev/dri/card0 出现 → 飞牛硬件加速
+ * 检测（GPU render 节点 + RKMPP）恢复。
+ *
+ * 与 lyw-os vendor 6.1 树的区别（务必分清，别照搬）：
+ *   6.1 vendor 树里 HDMI PHY 叫 hdptxphy_hdmi*，与 DP PHY hdptxphy0/1 共用
+ *   寄存器窗、互斥；而本树（unifreq 6.18）ZUO 的是 hdptxphy0 = HDMI PHY
+ *   （见 rk3588-base.dtsi vop.clocks 第 8 路 &hdptxphyphy0 / pll_hdmiphy0），
+ *   与 DC-A588 同款。本板 DP over USB-C 走 usbdp_phy0（phy@fed80000），
+ *   不是 hdptxphy0，故开 hdptxphy0 无 PHY 冲突。
+ *
+ * 边界：本文件只由 lubancat-4-v1 板级 include，其它板零改动。
+ *
+ * 2026-12-17 TF 卡实机验证：VOP+IOMMU+HDMI0+i2s5_8ch 全开后 /dev/dri 出
+ * card0/renderD128，无 "No available vop" / asoc-simple-card parse error。
+ */
+
+/* HDMI0 输出 connector（base 树没有，DC-A588 同款自建） */
+/ {
+	hdmi0-con {
+		compatible = "hdmi-connector";
+		type = "a";
+
+		port {
+			hdmi0_con_in: endpoint {
+				remote-endpoint = <&hdmi0_out_con>;
+			};
+		};
+	};
+};
+
+/* ---------- VOP + IOMMU：让 rockchip-drm 能 probe 出 /dev/dri/card0 ---------- */
+&vop {
+	status = "okay";
+};
+
+&vop_mmu {
+	status = "okay";
+};
+
+/* ---------- HDMI0 控制器 + TX PHY ---------- */
+&hdmi0 {
+	status = "okay";
+};
+
+&hdmi0_sound {
+	status = "okay";
+};
+
+/* 官方 lz-d3588 同款：hdmi0-sound 的 cpu DAI 是 i2s5_8ch，base 默认 disabled，
+ * 不一起开会导致 asoc-simple-card parse error / deferred probe pending。 */
+&i2s5_8ch {
+	status = "okay";
+};
+
+&hdptxphy0 {
+	status = "okay";
+};
+
+/* ---------- 显示链 endpoint：VOP vp0 → HDMI0 → connector ---------- */
+&hdmi0_in {
+	hdmi0_in_vp0: endpoint {
+		remote-endpoint = <&vp0_out_hdmi0>;
+	};
+};
+
+&hdmi0_out {
+	hdmi0_out_con: endpoint {
+		remote-endpoint = <&hdmi0_con_in>;
+	};
+};
+
+&vp0 {
+	vp0_out_hdmi0: endpoint@ROCKCHIP_VOP2_EP_HDMI0 {
+		reg = <ROCKCHIP_VOP2_EP_HDMI0>;
+		remote-endpoint = <&hdmi0_in_vp0>;
+	};
+};

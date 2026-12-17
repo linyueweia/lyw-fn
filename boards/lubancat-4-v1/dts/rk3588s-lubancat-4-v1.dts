@@ -36,15 +36,26 @@
  *      全部由这两个 dtsi 补齐。
  *   5. 不写 /memory（u-boot fdt_fixup_memory 注入，官方口径）。
  *   6. 无 fiq-debugger（unifreq 树本就没有），uart2 直出 ttyS2。
+ *
+ * 2026-12-17 实机修订（TF 卡 fnOS 实机逐项验证通过后入库）：
+ *   · 加速器域供电/供电轨：pd_npu/pd_gpu domain-supply + vdd_npu_s0 的
+ *     rk8602@42 selector 属性名（rockchip,suspend-voltage-selector →
+ *     fcs,suspend-voltage-selector），修 rockchip-pm-domain nputop val=0 /
+ *     RKNPU -110，RKNN 实测推理通过（详见各段注释与 docs/README.md）。
+ *   · 启动日志残留错误清零：system_sram2 子节点去重（sram -22）、
+ *     rkvenc0/1 挂回 venc_opp_table（opp/devfreq 失败）、
+ *     i2s5_8ch 随 hdmi0-sound 一起开（asoc-simple-card parse error）。
  */
 
 /dts-v1/;
 
 #include <dt-bindings/gpio/gpio.h>
 #include <dt-bindings/pinctrl/rockchip.h>
+#include <dt-bindings/soc/rockchip,vop2.h>
 #include "rk3588s-lubancat-4.dts"
 #include "rk3588-vngpu.dtsi"
 #include "rk3588-vgnpu-supply.dtsi"
+#include "fnos-display.dtsi"
 
 / {
 	model = "Embedfire LubanCat-4 V1";
@@ -110,4 +121,84 @@
 	compatible = "rockchip,rk3588-mali-csf", "arm,mali-valhall";
 	power-off-delay-ms = <200>;
 	status = "okay";
+};
+
+/* ══════════════════════════════════════════════════════════════════════
+ * NPU / GPU 电源域↔供电轨绑定 domain-supply（飞牛官方 DC-A588 / H88K
+ * 同款口径，逐字对齐 dc-a588.dts:408-410）。
+ *
+ * 2026-12-17 TF 卡实机（串口 + dmesg + debugfs）：
+ *   rockchip-pm-domain ...: failed to set domain 'nputop' on, val=0
+ *   RKNPU fdab0000.npu: RKNPU: failed to get pm runtime for npu0, ret: -110
+ *   RKNPU fdab0000.npu: probe with driver RKNPU failed with error -110
+ * 树自带 rk3588s-lubancat-4.dts 的 pd_npu(@8)/pd_gpu(@12) 都没写
+ * domain-supply。补上后与官方三板写法一致；但实测仅此一项不足以让
+ * NPU 起来 —— 同一轮排查发现 vdd_npu_s0 的 rk8602@42 selector 属性名
+ * 写错（见下段），两处都修后 nputop 正常、rknpu 注册 DRM、RKNN 推理
+ * 通过。两条都保留（域绑定是驱动拿 regulator 的正规口径）。
+ * ══════════════════════════════════════════════════════════════════════ */
+&pd_npu {
+	domain-supply = <&vdd_npu_s0>;
+};
+
+&pd_gpu {
+	domain-supply = <&vdd_gpu_s0>;
+};
+
+/* ══════════════════════════════════════════════════════════════════════
+ * NPU 供电轨 selector 属性名修复（nputop val=0 / RKNPU -110 的直接根因）
+ *
+ * vdd_npu_s0 挂载在 i2c1 的 rk8602@42 上。树自带 DTS 把它写成
+ * `rockchip,suspend-voltage-selector = <1>`，但飞牛 6.18 的 fan53555
+ * 驱动只解析 `fcs,suspend-voltage-selector`（同板 i2c0 上给 CPU 供电的
+ * 两颗 rk8602 都是 fcs 写法，官方 Rock5B DTB 的 vdd_npu_s0 也是）。
+ * 属性名不匹配 → 驱动按 VSEL_ID=0 处理，把使能位写到 VSEL1(reg0x07)、
+ * 调压也操作 VSEL1；而本板 VSEL 引脚实际选 VSEL0(reg0x06)。
+ * 实机 I2C 直读（/dev/i2c-1 0x42）取证：
+ *   reg0x00 = 0x17（bit7=0，VSEL0 未使能）
+ *   reg0x01 = 0x97（bit7=1，驱动把使能写到了 VSEL1）
+ * → vdd_npu_s0 实际没上电 → nputop 上电 val=0 → iommu/rknpu probe 失败。
+ * 改为与同板 CPU 轨及官方 Rock5B 一致的 fcs 写法；实机验证：NPU 域上电
+ * 正常、rknpu 注册 /dev/dri、RKNN 模型初始化+推理通过。
+ * ══════════════════════════════════════════════════════════════════════ */
+&vdd_npu_s0 {
+	/delete-property/ rockchip,suspend-voltage-selector;
+	fcs,suspend-voltage-selector = <1>;
+};
+
+
+/* ══════════════════════════════════════════════════════════════════════
+ * 启动日志残留错误修复（口径：飞牛官方内核树自身板级写法）
+ * 2026-12-17 TF 卡实机重启三次确认：三项报错全部消失、相关 failed 服务清零。
+ * ══════════════════════════════════════════════════════════════════════ */
+
+/* 1) vngpu.dtsi 与 rk3588-base.dtsi 都往 &system_sram2 添加子节点
+ *    （codec-sram@0/78000 与 rkvdec-sram@0/78000 地址完全重叠），
+ *    mmio-sram 驱动 probe 报：
+ *      sram ff001000.sram: block at 0x0 starts after current offset 0x78000
+ *      sram ff001000.sram: probe with driver sram failed with error -22
+ *    官方 LubanCat-5 的处理：删掉 rkvdec-sram 副本，&rkvdec0/1 指回 base 的池。 */
+&system_sram2 {
+	/delete-node/ rkvdec-sram@0;
+	/delete-node/ rkvdec-sram@78000;
+};
+
+&rkvdec0 {
+	rockchip,sram = <&vdec0_sram>;
+};
+
+&rkvdec1 {
+	rockchip,sram = <&vdec1_sram>;
+};
+
+/* 2) vngpu.dtsi 把 rkvenc0/1 的 operating-points-v2 注释掉了（官方
+ *    rk3588s-vpu.dtsi 里是启用的），mpp_rkvenc2 probe 报：
+ *      failed to init opp info / failed to init_opp_table / failed to add venc devfreq
+ *    挂回 venc_opp_table（vngpu.dtsi 已有该表，NVMe 依赖也齐全）。 */
+&rkvenc0 {
+	operating-points-v2 = <&venc_opp_table>;
+};
+
+&rkvenc1 {
+	operating-points-v2 = <&venc_opp_table>;
 };

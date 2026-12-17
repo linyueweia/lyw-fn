@@ -39,12 +39,32 @@
    16..42C 映射到飞牛 fancontrol 的 45..120C 感知区间（dc-a588 同款配方）。
 6. LED 由飞牛接管：board.json 声明 `sys_status_led`（跟 6.18 树 DTB 实名，
    注意 vendor 叫 sys_led，两个名不一样），`led-set.service` 首启接管。
+7. **NPU 供电域 + 供电轨 selector（2026-12-17 实机取证，核心修复）**：
+   - `&pd_npu`/`&pd_gpu` 补 `domain-supply`（官方 DC-A588 / H88K 同款口径）；
+   - `vdd_npu_s0` 的 `rk8602@42` 把树自带错键 `rockchip,suspend-voltage-selector`
+     改为 fan53555 驱动认的 `fcs,suspend-voltage-selector = <1>`（同板 CPU 轨与
+     官方 Rock5B 都是 fcs 写法）。实机 I2C 直读证明错键导致使能写到 VSEL1
+     （reg0x01=0x97）而板子选 VSEL0（reg0x00=0x17 未使能）→ vdd_npu_s0 没上电
+     → `nputop val=0` / `RKNPU -110` / probe 失败。两处都修后 NPU 域正常、
+     rknpu 注册 DRM、RKNN 模型初始化+推理实测通过。
+8. **显示/音频 + 启动日志残留错误清零（同轮实机验证）**：
+   - `fnos-display.dtsi`：开 VOP + VOP IOMMU + HDMI0 + hdptxphy0 + hdmi-connector
+     endpoint，并随 `&hdmi0_sound` 一起开 `&i2s5_8ch`（官方 lz-d3588 同款成对开法）
+     → `/dev/dri/card0` + `renderD128` 出现，无 `No available vop` /
+     `asoc-simple-card parse error`；
+   - `&system_sram2` 删除 `rk3588-vngpu.dtsi` 与 base 重叠的 `rkvdec-sram@0/@78000`
+     副本，`&rkvdec0/1` 的 `rockchip,sram` 指回 base `codec-sram@0/@78000`
+     → mmio-sram `-22` 消失（官方 LubanCat-5 同款处理）；
+   - `&rkvenc0/1` 挂回 `operating-points-v2 = <&venc_opp_table>`（vngpu.dtsi
+     把该属性注释掉了，官方 `rk3588s-vpu.dtsi` 是启用的）→ mpp_rkvenc2
+     opp/devfreq 报错消失。
 
 ## 目录
 
 ```
 board.toml            板级契约（唯一真源）
-dts/rk3588s-lubancat-4-v1.dts       板级设备树（树打底 + 三处差异）
+dts/rk3588s-lubancat-4-v1.dts       板级设备树（树打底 + 板级差异 + 实机修复）
+dts/fnos-display.dtsi 显示/加速层（VOP + VOP IOMMU + HDMI0 + hdmi-connector + i2s5_8ch）
 assets/board.json     飞牛用户态板级配置（LED/风扇/NPU）
 gates/dts-gate.sh     DTB 硬门禁（唯一入口）
 uboot/lubancat4-first16m.bin        16MiB 载荷（构造+验证链见 uboot/README.md）
@@ -66,5 +86,16 @@ refs/SHA256SUMS / README.md         四方考证与事实提取结论
 - **已上板验证成功**：TF 卡刷本板固件后从 TF 卡启动，串口 ttyS2 全程出 log，
   U-Boot（armbian 主线）→ 内核 → fnOS systemd 全服务起来，到 `trim login:`，
   无 SError。引导链 SError 崩溃已修复（见 `uboot/README.md` 取证）。
+- **加速器/显示修复已实机逐项验证**（TF 卡 fnOS，串口 + dmesg + debugfs）：
+  - NPU：`nputop` 不再报 `failed to set domain ... val=0`，RKNPU 不再 `-110`，
+    `rknpu` 正常 probe 并注册 `/dev/dri`；用板载 `librknnrt.so` + 现成
+    `.rk3588.rknn` 模型跑通初始化与推理（`/sys/kernel/debug/rknpu/power`
+    状态随推理变化）。
+  - 显示：`/dev/dri/card0`、`renderD128` 出现，`No available vop found` 消失。
+  - 启动日志：`sram ff001000 ... error -22`、`hdmi0-sound` asoc parse error、
+    `mpp_rkvenc2` opp/devfreq 三条报错全部消失，`systemctl --failed` 相关服务清零。
+  - DTB 实机件 sha1 `c5f1bb1e…` 与仓库源码现编逐字节一致；门禁新增 7 条
+    防回归断言（selector 正反各一条 / i2s5 / sram 去重 / rkvdec sram /
+    rkvenc OPP phandle 指向）。
 - 其余上板验收项（千兆协商 / msata SSD 识别 / LED 呼吸接管 / 风扇 16C 起转 /
-  MAC 稳定性）仍建议逐一确认；这些是本板其它功能项，与本次引导链修复正交。
+  MAC 稳定性）仍建议逐一确认；这些是本板其它功能项，与本次修复正交。

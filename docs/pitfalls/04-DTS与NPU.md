@@ -152,3 +152,51 @@ dtc 反编译产物有两个文本特征，写文本门禁时必须容忍：
 - 行尾 `reg = <…>;};` —— 属性与收尾大括号同行。
 
 不容忍的后果是"5 块板全红、而它们都能编过"，见 [01](01-判据自己失效.md)。
+
+## ④ RK3588：NPU `nputop val=0 / -110` 与启动日志三条 DTS 报错（LubanCat-4 V1，2026-12-17 实机）
+
+### 4.1 `rk8602@42` 的 selector 属性名写错 —— NPU 根本没上电
+
+现象：`rockchip-pm-domain ...: failed to set domain 'nputop' on, val=0`
+→ `RKNPU: failed to get pm runtime for npu0, ret: -110` → `probe ... failed with error -110`；
+`vdd_npu_s0` 在 regulator_summary 里看着是 enabled，`domain-supply` 也补了，NPU 仍然不来。
+
+真因不在电源域：树自带 DTS 把 `vdd_npu_s0`（`rk8602@42`）写成
+`rockchip,suspend-voltage-selector = <1>`，而 fan53555 驱动只解析
+`fcs,suspend-voltage-selector`。属性名不匹配 → 驱动按 `VSEL_ID=0` 处理，把使能位写到
+VSEL1（reg0x07）、调压也操作 VSEL1；而本板 VSEL 引脚选的是 VSEL0（reg0x06）。
+
+实机 I2C 直读（`/dev/i2c-1 0x42`）取证：`reg0x00 = 0x17`（bit7=0 **VSEL0 未使能**）、
+`reg0x01 = 0x97`（bit7=1 使能写到 VSEL1）。同板 CPU 两颗 rk8602 与官方 Rock5B DTB
+都是 `fcs,suspend-voltage-selector`。
+
+修法：`&vdd_npu_s0 { /delete-property/ rockchip,suspend-voltage-selector; fcs,suspend-voltage-selector = <1>; };`
+（同时保留 `pd_npu/pd_gpu` 的 `domain-supply`，与官方 DC-A588/H88K 同款）。
+门禁同时断言「有 fcs」与「无 rockchip」正反两条 —— 只查存在会漏掉并存。
+
+> 教训：dmesg 指向"电源域上电失败"时，先别只改 pm-domain 的 DTS；regulator 的
+> 消费者调试接口（`regulator_summary`）显示 enabled 也不代表芯片被真正使能 ——
+> 直接读芯片寄存器/驱动实际识别的属性名才是证据。
+
+### 4.2 `rk3588-vngpu.dtsi` + base 的 `system_sram2` 子节点重叠 → mmio-sram `-22`
+
+`rk3588-vngpu.dtsi` 与 `rk3588-base.dtsi` 都往 `&system_sram2` 加了同一地址区间
+（`rkvdec-sram@0/@78000` vs `codec-sram@0/@78000`），mmio-sram probe 报
+`block at 0x0 starts after current offset 0x78000` / `probe with driver sram failed with error -22`。
+
+官方 `rk3588-lubancat-5.dts` 原生处理：删掉 `rkvdec-sram` 副本，
+`&rkvdec0/1 { rockchip,sram = <&vdec0_sram / &vdec1_sram>; }` 指回 base 池。
+门禁按 phandle 相等验证真正指回，不靠节点顺序。
+
+### 4.3 同族遗漏：`rkvenc` 的 OPP 表被 vngpu.dtsi 注释掉、`hdmi0-sound` 缺 `i2s5_8ch`
+
+- `rk3588-vngpu.dtsi` 把 `rkvenc0/1` 的 `operating-points-v2` 注释掉了，而官方
+  `rk3588s-vpu.dtsi` 是启用的 → mpp_rkvenc2 `failed to init opp info` / devfreq 失败。
+  补 `operating-points-v2 = <&venc_opp_table>`。
+- `&hdmi0_sound { status = "okay"; }` 的 cpu DAI 是 `i2s5_8ch`，base 默认 disabled，
+  不同时开会 asoc-simple-card `parse error / deferred probe pending`。官方
+  `rk3588-lz-d3588.dts` 是 `&hdmi0_sound` + `&i2s5_8ch` 成对打开的 —— 补上。
+
+（三处修完、实机重启三次确认对应报错全部消失；仓库 `boards/lubancat-4-v1/gates/dts-gate.sh`
+ 已有逐条回归断言。）
+

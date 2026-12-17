@@ -19,6 +19,8 @@
 #   · 风扇 = pwm-fan（pwm0），board.json 16C 起转 / 42C 全速
 #   · PMIC rk806 + system-power-controller（poweroff 真断电）+ hym8563 RTC
 #   · 无 /memory、无 fiq-debugger、/chosen 无 bootargs（挂根事故 never again）
+#   · 2026-12-17 TF 实机取证：rk8602@42 fcs selector / i2s5_8ch /
+#     sram 去重 + rkvdec sram + rkvenc OPP 表（启动日志报错清零的防回归）
 #==========================================================================
 set -euo pipefail
 
@@ -127,6 +129,17 @@ echo "$NPU_MMU" | grep -q 'status = "okay"' || MMU_OK=0
 [[ "$MMU_OK" = 1 ]] && ok "npu iommu@fdab9000 okay + 四 bank（core0/1/2 共用页表）" \
     || fail "npu iommu 非四 bank / 未 okay（core1/2 完成中断不会触发）"
 
+# 电源域↔供电轨绑定（2026-12-17 实机根因）：pd_npu/pd_gpu 必须各带 domain-supply。
+# 缺了域上电 val=0 → rknpu pm_runtime -110 → NPU probe 失败；飞牛官方三板都有。
+PD_NPU="$(node 'power-domain@8')"
+echo "$PD_NPU" | grep -q 'domain-supply' \
+    && ok "pd_npu(@8) 带 domain-supply（域上电拿得到 vdd_npu_s0，无 nputop val=0 / -110）" \
+    || fail "pd_npu(@8) 缺 domain-supply（rknpu 将 pm_runtime -110 probe 失败）"
+PD_GPU="$(node 'power-domain@12')"
+echo "$PD_GPU" | grep -q 'domain-supply' \
+    && ok "pd_gpu(@12) 带 domain-supply（GPU 上电同源，无 debugfs 重复注册）" \
+    || fail "pd_gpu(@12) 缺 domain-supply"
+
 # 媒体簇：mpp-srv 顶层 + 编解码核命名（飞牛 rk_vcodec.ko / rga3.ko of_match）
 node 'mpp-srv' | grep -q 'status = "okay"' && ok "mpp-srv okay（/dev/mpp_service）" \
     || fail "mpp-srv 未 okay（rk_vcodec 无顶层服务节点）"
@@ -135,6 +148,124 @@ for s in "rockchip,rkv-decoder-v2" "rockchip,rkv-encoder-v2-core" \
     N=$(grep -c "$s" "$DTS" || true)
     [[ "$N" -ge 1 ]] && ok "$s ×$N" || fail "缺 $s（对应硬件不会起来）"
 done
+
+# ---------- ⑥a 2026-12-17 TF 实机取证修复：NPU 供电轨 / 启动报错清零 ----------
+# 任意深度节点块提取（反编译 DTS 无注释、按花括号配平）
+block() {
+    python3 - "$DTS" "$1" <<'PY'
+import sys, re
+t = open(sys.argv[1], errors="replace").read()
+m = re.search(r"^[\t ]*" + sys.argv[2] + r" \{", t, re.M)
+if not m:
+    sys.exit(0)
+i = t.index("{", m.start()); d = 0
+for j in range(i, len(t)):
+    if t[j] == "{":
+        d += 1
+    elif t[j] == "}":
+        d -= 1
+        if d == 0:
+            print(t[m.start():j + 1]); break
+PY
+}
+
+# (1) vdd_npu_s0 的 rk8602@42 selector 属性名：fan53555 只认 fcs,*。
+#     写错键 → 使能写到 VSEL1、vdd_npu_s0 实际未上电 → nputop val=0 / RKNPU -110。
+RK8602="$(block 'rk8602@42')"
+if echo "$RK8602" | grep -q 'regulator-name = "vdd_npu_s0"' \
+    && echo "$RK8602" | grep -q 'fcs,suspend-voltage-selector = <0x01>'; then
+    ok "rk8602@42(vdd_npu_s0) 用 fcs,suspend-voltage-selector = <1>（fan53555 驱动认键）"
+else
+    fail "rk8602@42(vdd_npu_s0) 缺 fcs,suspend-voltage-selector（vdd_npu_s0 未使能 → nputop val=0 / RKNPU -110）"
+fi
+if echo "$RK8602" | grep -q 'rockchip,suspend-voltage-selector'; then
+    fail "rk8602@42 残留 rockchip,suspend-voltage-selector（驱动不认，使能写到 VSEL1）"
+else
+    ok "rk8602@42 无 rockchip,suspend-voltage-selector 错键"
+fi
+
+# (2) hdmi0-sound 的 cpu DAI = i2s5_8ch，不一起开会 asoc parse error / defer
+node 'i2s@fddf0000' | grep -q 'status = "okay"' \
+    && ok "i2s@fddf0000(i2s5_8ch) okay（hdmi0-sound DAI 就位）" \
+    || fail "i2s@fddf0000 未 okay（hdmi0-sound parse error / deferred probe pending）"
+
+# (3) mmio-sram 重叠（-22）+ rkvdec sram 指回 base 池 + rkvenc OPP 表（opp/devfreq）
+#     用 phandle 相等验证真正指向，不靠节点顺序/字符串。
+GATE_OUT="$(python3 - "$DTS" <<'PY'
+import sys, re
+t = open(sys.argv[1], errors="replace").read()
+
+def blk(pat):
+    m = re.search(r"^[\t ]*" + pat + r" \{", t, re.M)
+    if not m:
+        return ""
+    i = t.index("{", m.start()); d = 0
+    for j in range(i, len(t)):
+        if t[j] == "{":
+            d += 1
+        elif t[j] == "}":
+            d -= 1
+            if d == 0:
+                return t[m.start():j + 1]
+    return ""
+
+def subph(b, name):
+    m = re.search(r"^[\t ]*" + name + r" \{.*?phandle = <(0x[0-9a-f]+)>;", b, re.M | re.S)
+    return m.group(1) if m else None
+
+def prop(b, key):
+    m = re.search(key + r" = <(0x[0-9a-f]+)>;", b)
+    return m.group(1) if m else None
+
+out = []
+sram = blk("sram@ff001000")
+if "rkvdec-sram" in sram:
+    out.append("FAIL|system_sram2 仍有 rkvdec-sram 副本（与 base codec-sram 重叠，mmio-sram -22）")
+else:
+    out.append("OK|system_sram2 无重复 rkvdec-sram（mmio-sram probe 无 -22）")
+s0 = subph(sram, "codec-sram@0")
+s1 = subph(sram, "codec-sram@78000")
+if not (s0 and s1):
+    out.append("FAIL|system_sram2 缺 base 两段 codec-sram 池")
+else:
+    out.append("OK|system_sram2 保留 base codec-sram@0/@78000 两段池")
+d0 = prop(blk("rkvdec-core@fdc38000"), r"rockchip,sram")
+d1 = prop(blk("rkvdec-core@fdc48000"), r"rockchip,sram")
+if d0 and d1 and d0 == s0 and d1 == s1:
+    out.append("OK|rkvdec0/1 rockchip,sram 分别指回 codec-sram@0/@78000")
+else:
+    out.append("FAIL|rkvdec0/1 rockchip,sram 未指回 base 池（d0=%s d1=%s s0=%s s1=%s）" % (d0, d1, s0, s1))
+m = re.search(r"phandle = <(0x[0-9a-f]+)>;", blk("venc-opp-table"))
+vt = m.group(1) if m else None
+v0 = prop(blk("rkvenc-core@fdbd0000"), r"operating-points-v2")
+v1 = prop(blk("rkvenc-core@fdbe0000"), r"operating-points-v2")
+if vt and v0 == vt and v1 == vt:
+    out.append("OK|rkvenc0/1 operating-points-v2 均指回 venc-opp-table")
+else:
+    out.append("FAIL|rkvenc0/1 缺 operating-points-v2 或未指回 venc-opp-table（v0=%s v1=%s vt=%s）" % (v0, v1, vt))
+print("\n".join(out))
+PY
+)"
+while IFS='|' read -r st msg; do
+    [[ -z "$msg" ]] && continue
+    if [[ "$st" == OK ]]; then ok "$msg"; else fail "$msg"; fi
+done <<< "$GATE_OUT"
+
+# ---------- ⑥b 显示链：VOP + IOMMU + HDMI0（飞牛 /dev/dri 硬件加速前提） ----------
+# 实机 2026-12-17：base 树 VOP disabled → rockchip-drm "No available vop" →
+# 无 /dev/dri → libhwinfo/mediasrv 检测不到 GPU → UI 弹「没有可用的硬件加速设备」。
+# 口径同 DC-A588/H88K（fnos-display.dtsi），三处缺一即红。
+node 'vop@fdd90000' | grep -q 'status = "okay"' \
+    && ok "vop@fdd90000 okay（rockchip-drm 出 /dev/dri/card0 的前提）" \
+    || fail "VOP 未 okay（display-subsystem probe 失败，无 /dev/dri，硬件加速检测不到）"
+node 'iommu@fdd97e00' | grep -q 'status = "okay"' \
+    && ok "VOP IOMMU iommu@fdd97e00 okay" \
+    || fail "VOP IOMMU 未 okay（VOP probe 会因缺 iommu 而 defer）"
+node 'hdmi@fde80000' | grep -q 'status = "okay"' \
+    && ok "HDMI0 hdmi@fde80000 okay" \
+    || fail "HDMI0 未 okay（显示链 endpoint 无输出目标）"
+have 'hdmi-connector' && ok "hdmi-connector 在位（显示链闭合）" \
+    || fail "缺 hdmi-connector"
 
 # ---------- ⑦ 存储 ----------
 # dtc 反编译不带 label，节点实名是 mmc@fe2e0000（sdhci）/ mmc@fe2c0000（sdmmc）
