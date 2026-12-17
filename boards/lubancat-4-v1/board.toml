@@ -75,12 +75,16 @@ require = ["led", "fan", "npu"]
 # SYS 灯（GPIO4_B5 低有效）：DTB label 为 sys_status_led（6.18 树自带版命名），
 # sysfs 必须跟 DTB 实名，否则飞牛 jq 取空 → 灯停在初始态还打成功日志。
 led = [{ sysfs = "sys_status_led", trigger = "heartbeat" }]
-# pwm 风扇：16C 起转 / 42C 全速 —— 飞牛 fancontrol 满速点固定在感知温度 120C，
-# temp_div=350 把真实 16..42C 映射到 45..120C（dc-a588 同款已验证配方）。
-# start_speed 是最低档：实机 16.6C 时 start_speed=100 给出 pwm1=104/255（41%），
-# 50 给出 55/255（21%），仍偏快；再降到 20 → 16.6C 时 pwm1≈26/255（约 10%，微转），
-# 温度升到 42C 仍按 16..42C 曲线线性升到 255。实机逐档改过 pwm1 核对（20→26、10→16）。
-fan = [{ name = "CPU-FAN", tsysfs = "/sys/class/thermal/thermal_zone0/temp", fsysfs = "/sys/devices/platform/pwm-fan/hwmon/hwmon0/pwm1", start_speed = 20, start_temp = 45, max_speed = 255, temp_div = 350 }]
+# pwm 风扇：45C 起转 / 120C 满速（感知温度口径）—— 飞牛 fancontrol 满速点固定在
+# 感知温度 120C，start_temp=45 是起转阈值（感知温度），两者是 fancontrol 固有机制，不动。
+# temp_div 是「真实温度→感知温度」的映射除数，是仓库既有调参旋钮（hinlink-h88k 板
+# 同款用 1000）。原 350 把真实 16C 映射成感知 45C → 室温 16C 就起转、随后快速爬升
+# （25C→40%、35C→75%、42C 满速），正是「16C 一过就吵」的根因。
+# 改 1000 后感知温度=真实摄氏度：真实 <45C 完全停转、45C 起以 start_speed=20（约 8%）
+# 微转、55C≈20%、65C≈32%、85C≈57%、100C≈75%、120C 满速。常温静音，高温仍线性加速。
+# 只调这一个映射参数：不改 fancontrol 机制、不写自脚本、不动内核 cooling（仍由
+# /sys/class/thermal/thermal_zone0 原样喂给飞牛原生 pwm-fancontrol）。
+fan = [{ name = "CPU-FAN", tsysfs = "/sys/class/thermal/thermal_zone0/temp", fsysfs = "/sys/devices/platform/pwm-fan/hwmon/hwmon0/pwm1", start_speed = 20, start_temp = 45, max_speed = 255, temp_div = 1000 }]
 npu = [{ core_mask = "all" }]
 
 # ── 板级件 ────────────────────────────────────────────────────────────────

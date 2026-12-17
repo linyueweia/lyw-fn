@@ -35,13 +35,16 @@
    串口实证见 `uboot/README.md`）。RKNS idblock + FIT，三魔数自证 +
    实机启动到 fnOS login（无 SError），GPT/p1/p2 数据不动；野火件构造
    留档在 `uboot/README.md` 下节。
-5. **风扇曲线 16C 起转 / 42C 全速**（用户口径）：temp_div=350 把真实
-   16..42C 映射到飞牛 fancontrol 的 45..120C 感知区间（dc-a588 同款配方）。
-   最低档 `start_speed` 由 100 下调为 **20**（2026-12-17 实机）：16.6C 时
-   `start_speed=100` → `pwm1=104/255`（debugfs 实测占空比 2039/5000ns≈41%），
-   50 → `pwm1=55/255` 仍偏快，10 → `pwm1=16/255`；定为 **20** 后同温度
-   `pwm1≈26/255`（约 10%，微转），随后按 16..42C 曲线线性升到 255。
-   无自写脚本，仍是飞牛 `pwm-fancontrol` + `board.json` 原生接管。
+5. **风扇曲线 45C 起转 / 120C 满速（感知温度口径）**：飞牛 fancontrol 的起转阈值
+   `start_temp=45` 与满速点「感知温度 120C」是固有机制，不动；`temp_div` 是
+   「真实温度→感知温度」的映射除数，属仓库既有调参旋钮（`hinlink-h88k` 同款用 1000）。
+   原配方 temp_div=350 把真实 16C 映射成感知 45C，导致室温一过 16C 就起转，随后
+   25C→40%、35C→75%、42C 满速 —— 这正是「16C 起转转速好高、很吵」的根因；最低档
+   `start_speed` 100→50→20 只压低了起转那一瞬，没解决常温常转。
+   2026-12-17 改为 **temp_div=1000**（感知温度=真实摄氏度）：真实 <45C 完全停转、
+   45C 起以 `start_speed=20`（约 8%）微转、55C≈20%、65C≈32%、85C≈57%、100C≈75%、
+   120C 满速 —— 常温静音、高温仍线性加速散热。只调这一个映射参数：不写自脚本、
+   不动内核 cooling，仍是飞牛 `pwm-fancontrol` + `board.json` 原生接管。
 6. LED 由飞牛接管：board.json 声明 `sys_status_led`（跟 6.18 树 DTB 实名，
    注意 vendor 叫 sys_led，两个名不一样），`led-set.service` 首启接管。
 7. **NPU 供电域 + 供电轨 selector（2026-12-17 实机取证，核心修复）**：
@@ -131,8 +134,9 @@ refs/SHA256SUMS / README.md         四方考证与事实提取结论
     `iommu@fc900000/status = "disabled"`）已部署到 `/boot/dtb` 并再验一次
     重启：SSH 30.3s 自动回来，dmesg 无 `fc900000` / `arm-smmu-v3`，`pcie`
     genpd 仍 off 但关机不再受影响；关机、断电数秒再上电自启均正常。
-  - 风扇：`board.json` `start_speed` 100→50→20，实机 16.6C 时 `pwm1` 依次为
-    104 → 55 → 26（约 41% → 21% → 10%，16C 微转），仍是飞牛
-    `pwm-fancontrol` 原生接管，`fancontrol` 命令行参数只剩 `-s 20` 差异。
+  - 风扇（历史测试记录，已被上节 temp_div 修复取代）：`start_speed` 100→50→20 时
+    实机 16.6C 的 `pwm1` 依次为 104→55→26（41%→21%→10%）；但这只压低起转那一瞬，
+    常温仍在转。最终修复改 `temp_div` 350→1000，使真实 <45C 完全停转、45C 才起转，
+    仍是飞牛 `pwm-fancontrol` 原生接管。
 - 其余上板验收项（千兆协商 / msata SSD 识别 / LED 呼吸接管 /
   MAC 稳定性）仍建议逐一确认；这些是本板其它功能项，与本次修复正交。
