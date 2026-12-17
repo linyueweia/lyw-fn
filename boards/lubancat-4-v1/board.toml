@@ -75,15 +75,17 @@ require = ["led", "fan", "npu"]
 # SYS 灯（GPIO4_B5 低有效）：DTB label 为 sys_status_led（6.18 树自带版命名），
 # sysfs 必须跟 DTB 实名，否则飞牛 jq 取空 → 灯停在初始态还打成功日志。
 led = [{ sysfs = "sys_status_led", trigger = "heartbeat" }]
-# pwm 风扇：45C 起转 / 120C 满速（感知温度口径）—— 飞牛 fancontrol 满速点固定在
-# 感知温度 120C，start_temp=45 是起转阈值（感知温度），两者是 fancontrol 固有机制，不动。
-# temp_div 是「真实温度→感知温度」的映射除数，是仓库既有调参旋钮（hinlink-h88k 板
-# 同款用 1000）。原 350 把真实 16C 映射成感知 45C → 室温 16C 就起转、随后快速爬升
-# （25C→40%、35C→75%、42C 满速），正是「16C 一过就吵」的根因。
-# 改 1000 后感知温度=真实摄氏度：真实 <45C 完全停转、45C 起以 start_speed=20（约 8%）
-# 微转、55C≈20%、65C≈32%、85C≈57%、100C≈75%、120C 满速。常温静音，高温仍线性加速。
-# 只调这一个映射参数：不改 fancontrol 机制、不写自脚本、不动内核 cooling（仍由
-# /sys/class/thermal/thermal_zone0 原样喂给飞牛原生 pwm-fancontrol）。
+# pwm 风扇：45C 起转 / 85C 满速 —— 算法（同源 fancontrol，字段同名）：
+#   摄氏度 = 传感器读数 / temp_div；<start_temp 停转，start_temp 起以 start_speed 转，
+#   到 full_speed_temp(默认85C) 线性升到 max_speed，>=85C 满速。
+# temp_div 是「传感器读数→摄氏度」的换算除数，不是曲线缩放系数。thermal_zone0 报的是
+# 毫摄氏度（16C=16000），所以 temp_div 应为 1000（同源程序默认值，hinlink-h88k 同款）。
+# 原 350 把真实温度虚高 2.86 倍：真实 16C→45.7C（刚过 start_temp=45 就起转）、
+# 20C→57C、25C→71C、30C→85.7C 直接满速 —— 这就是「16C 起转就吵、像满速」的根因；
+# 此前 start_speed 100→50→20 只压低起转那一瞬，没解决温度被虚高的病根。
+# 改 1000 后读数=真实摄氏度：<45C 完全停转、45C 起 8% 微转、55C≈20%、65C≈32%、
+# 85C 满速。常温静音、高温线性加速。只调这一个换算参数：不改 fancontrol 机制、
+# 不写自脚本、不动内核 cooling（仍由 thermal_zone0 原样喂给飞牛原生 pwm-fancontrol）。
 fan = [{ name = "CPU-FAN", tsysfs = "/sys/class/thermal/thermal_zone0/temp", fsysfs = "/sys/devices/platform/pwm-fan/hwmon/hwmon0/pwm1", start_speed = 20, start_temp = 45, max_speed = 255, temp_div = 1000 }]
 npu = [{ core_mask = "all" }]
 

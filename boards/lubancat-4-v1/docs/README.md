@@ -35,16 +35,26 @@
    串口实证见 `uboot/README.md`）。RKNS idblock + FIT，三魔数自证 +
    实机启动到 fnOS login（无 SError），GPT/p1/p2 数据不动；野火件构造
    留档在 `uboot/README.md` 下节。
-5. **风扇曲线 45C 起转 / 120C 满速（感知温度口径）**：飞牛 fancontrol 的起转阈值
-   `start_temp=45` 与满速点「感知温度 120C」是固有机制，不动；`temp_div` 是
-   「真实温度→感知温度」的映射除数，属仓库既有调参旋钮（`hinlink-h88k` 同款用 1000）。
-   原配方 temp_div=350 把真实 16C 映射成感知 45C，导致室温一过 16C 就起转，随后
-   25C→40%、35C→75%、42C 满速 —— 这正是「16C 起转转速好高、很吵」的根因；最低档
-   `start_speed` 100→50→20 只压低了起转那一瞬，没解决常温常转。
-   2026-12-17 改为 **temp_div=1000**（感知温度=真实摄氏度）：真实 <45C 完全停转、
-   45C 起以 `start_speed=20`（约 8%）微转、55C≈20%、65C≈32%、85C≈57%、100C≈75%、
-   120C 满速 —— 常温静音、高温仍线性加速散热。只调这一个映射参数：不写自脚本、
-   不动内核 cooling，仍是飞牛 `pwm-fancontrol` + `board.json` 原生接管。
+5. **风扇曲线 45C 起转 / 85C 满速**（2026-12-17 实机取证，核心修复）：
+   飞牛 `pwm-fancontrol`（与同源 fancontrol 字段同名同义）算法为：
+   `摄氏度 = 传感器读数 ÷ temp_div`；`start_temp=45` 以下停转，45C 起以
+   `start_speed` 转，到 `full_speed_temp`（默认 85C）线性升到 `max_speed=255`，
+   >=85C 满速。
+   **关键：`temp_div` 是「传感器读数→摄氏度」的换算除数，不是曲线缩放系数。**
+   `thermal_zone0` 上报毫摄氏度（16C=16000），故 `temp_div` 应为 **1000**
+   （同源程序默认值，`hinlink-h88k` 同款）。
+   原配方 `temp_div=350` 把真实温度虚高 2.86 倍：真实 16C→45.7C（刚过起转阈值就
+   转）、20C→57C、25C→71C、**30C→85.7C 直接满速** —— 这正是「16C 起转转速好高、
+   像满速、很吵」的根因。此前把 `start_speed` 100→50→20 只压低起转那一瞬，没解决
+   温度被虚高的病根（治标不治本）。
+   改为 **temp_div=1000** 后读数=真实摄氏度：真实 <45C 完全停转、45C 起以
+   `start_speed=20`（约 8%）微转、55C≈20%、65C≈32%、85C 满速 —— 常温静音、高温
+   仍线性加速散热。只调这一个换算参数：不写自脚本、不动内核 cooling，仍是飞牛
+   `pwm-fancontrol` + `board.json` 原生接管。
+   算法出处：`https://github.com/JiaY-shi/fancontrol`（同源 userspce 温控器，字段与
+   默认值一致：`start_temp=45`/`full_speed_temp=85`/`max_speed=255`/`temp_div=1000`，
+   明确 "thermal_file values normally contain millidegrees Celsius, so temp_div=1000
+   is the default"）。
 6. LED 由飞牛接管：board.json 声明 `sys_status_led`（跟 6.18 树 DTB 实名，
    注意 vendor 叫 sys_led，两个名不一样），`led-set.service` 首启接管。
 7. **NPU 供电域 + 供电轨 selector（2026-12-17 实机取证，核心修复）**：
