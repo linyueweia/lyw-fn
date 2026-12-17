@@ -76,9 +76,11 @@ require = ["led", "fan", "npu"]
 # sysfs 必须跟 DTB 实名，否则飞牛 jq 取空 → 灯停在初始态还打成功日志。
 led = [{ sysfs = "sys_status_led", trigger = "heartbeat" }]
 # pwm 风扇：16C 起转 / 42C 全速 —— 飞牛 fancontrol 满速点固定在感知温度 120C，
-# temp_div=350 把真实 16..42C 映射到 45..120C（dc-a588 同款已验证配方）；
-# start_speed=100 保证起转不堵转。
-fan = [{ name = "CPU-FAN", tsysfs = "/sys/class/thermal/thermal_zone0/temp", fsysfs = "/sys/devices/platform/pwm-fan/hwmon/hwmon0/pwm1", start_speed = 100, start_temp = 45, max_speed = 255, temp_div = 350 }]
+# temp_div=350 把真实 16..42C 映射到 45..120C（dc-a588 同款已验证配方）。
+# start_speed 是最低档：实机 16.6C 时 start_speed=100 给出 pwm1=104/255（41%），
+# 用户体感接近满速；降到 50 后同一温度 pwm1≈55/255（约 21%），20C 后按 16..42C
+# 曲线线性升到 255。实机改动前/后均读过 pwm1 与 debugfs pwm 实际占空比核对。
+fan = [{ name = "CPU-FAN", tsysfs = "/sys/class/thermal/thermal_zone0/temp", fsysfs = "/sys/devices/platform/pwm-fan/hwmon/hwmon0/pwm1", start_speed = 50, start_temp = 45, max_speed = 255, temp_div = 350 }]
 npu = [{ core_mask = "all" }]
 
 # ── 板级件 ────────────────────────────────────────────────────────────────

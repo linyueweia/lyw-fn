@@ -93,7 +93,32 @@
 	status = "okay";
 };
 
+&pcie2x1l1 {
+	status = "disabled";
+};
+
 &pcie2x1l2 {
+	status = "disabled";
+};
+
+/* PCIe SMMU（mmu600_pcie = iommu@fc900000）必须与 PCIe 控制器一起禁用 ——
+ * 2026-12-17 实机根因：reboot 变成关机（关机阶段挂死，只能手动上电）。
+ *
+ * 机制：rk3588-base.dtsi 的 mmu600_pcie 节点没有 status（默认启用），也没有
+ * power-domains/clocks；本板两块 PCIe 控制器 pcie2x1l1/l2 全 disabled →
+ * PD_PCIE 无消费者被 genpd 下电（/sys/kernel/debug/pm_genpd 里 pcie=off）。
+ * 飞牛 6.18 的 arm-smmu-v3 仍然绑定 fc900000.iommu（dmesg 有 ias/cmdq/evtq
+ * probe 行），关机 device_shutdown 调 arm_smmu_device_shutdown() →
+ * arm_smmu_disable_action() 写 CR0/CR0ACK，访问已掉电寄存器卡死总线 →
+ * 永远到不了 "reboot: Restarting system"。
+ *
+ * 实机取证（netconsole 抓内核日志）：systemd-shutdown "Rebooting." 后，
+ * 设备关机链停在 "sd 0:0:0:0: [sda] Stopping disk"，之后再无任何输出；
+ * 板子失去响应、需手动按电源（或长时间卡死后才复位）。禁用该节点后重刷
+ * 启动，dmesg 不再出现 fc900000；同一 reboot 流程 26.8s 自动回来，日志
+ * 出现 "reboot: Restarting system"。本板不用 PCIe（mini PCIe 通道走 sata0
+ * msata），禁用 SMMU 对其它外设零影响；NPU/VOP/RGA 用的是 rockchip-iommu。 */
+&mmu600_pcie {
 	status = "disabled";
 };
 

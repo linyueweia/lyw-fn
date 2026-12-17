@@ -37,6 +37,11 @@
    留档在 `uboot/README.md` 下节。
 5. **风扇曲线 16C 起转 / 42C 全速**（用户口径）：temp_div=350 把真实
    16..42C 映射到飞牛 fancontrol 的 45..120C 感知区间（dc-a588 同款配方）。
+   最低档 `start_speed` 由 100 下调为 **50**（2026-12-17 实机）：16.6C 时
+   `start_speed=100` → `pwm1=104/255`（debugfs 实测占空比 2039/5000ns≈41%），
+   用户体感接近满速；改 50 后同温度 `pwm1=55/255`（1042/5000ns≈21%），
+   随后按 16..42C 曲线线性升到 255。无自写脚本，仍是飞牛 `pwm-fancontrol`
+   + `board.json` 原生接管。
 6. LED 由飞牛接管：board.json 声明 `sys_status_led`（跟 6.18 树 DTB 实名，
    注意 vendor 叫 sys_led，两个名不一样），`led-set.service` 首启接管。
 7. **NPU 供电域 + 供电轨 selector（2026-12-17 实机取证，核心修复）**：
@@ -58,6 +63,27 @@
    - `&rkvenc0/1` 挂回 `operating-points-v2 = <&venc_opp_table>`（vngpu.dtsi
      把该属性注释掉了，官方 `rk3588s-vpu.dtsi` 是启用的）→ mpp_rkvenc2
      opp/devfreq 报错消失。
+9. **重启变关机修复：禁用未使用的 PCIe SMMU `&mmu600_pcie`（2026-12-17 实机）**：
+   - 现象：`systemctl reboot` / `reboot` 后整机停在关机阶段、不再启动，只能
+     手动按电源上电（`last -x` 只见 shutdown，无后续 boot）。
+   - 根因：rk3588-base.dtsi 的 `mmu600_pcie: iommu@fc900000` 无 `status`
+     （默认启用）且无 `power-domains`/`clocks`。本板 `pcie2x1l1`/`pcie2x1l2`
+     全 disabled（msata 走 sata0）→ `PD_PCIE` 无消费者被 genpd 下电
+     （`pm_genpd_summary` 里 `pcie off`）；但飞牛 6.18 `arm-smmu-v3` 仍绑定
+     `fc900000.iommu`（dmesg 有 ias/cmdq/evtq）。关机时
+     `arm_smmu_device_shutdown() → arm_smmu_disable_action()` 写 CR0/CR0ACK，
+     访问已掉电寄存器卡死总线，永远到不了 `reboot: Restarting system`。
+   - 实机证据：netconsole 抓内核日志，`systemd-shutdown: Rebooting.` 后设备
+     关机链走到 `sd 0:0:0:0: [sda] Stopping disk` 即无后续输出；板子失联，
+     需手动上电。此即本仓前一版 DTB 引入的回归（树自带 SMMU 处于启用态）。
+   - 修法：`&mmu600_pcie { status = "disabled"; };`（另显式写
+     `&pcie2x1l1 { status = "disabled"; };` 与 `&pcie2x1l2` 成对，门禁钉死）。
+     本板不用 PCIe，NPU/VOP/RGA 走 `rockchip-iommu`，不受影响。
+   - 实机验证：换用新 DTB 启动后 dmesg 无 `fc900000` 行；再次 reboot 时
+     netconsole 出现 `reboot: Restarting system`，SSH 26.8s 自动恢复
+     （此前该流程卡死到手动上电）；`pm_genpd` 仍 `pcie off` 但不再影响关机。
+   - 门禁：`pcie@fe180000`/`pcie@fe190000` disabled、`iommu@fc900000`/
+     `iommu@fcb00000` disabled 四条成对断言，防 SMMU 复活回归。
 
 ## 目录
 
@@ -97,5 +123,16 @@ refs/SHA256SUMS / README.md         四方考证与事实提取结论
   - DTB 实机件 sha1 `c5f1bb1e…` 与仓库源码现编逐字节一致；门禁新增 7 条
     防回归断言（selector 正反各一条 / i2s5 / sram 去重 / rkvdec sram /
     rkvenc OPP phandle 指向）。
-- 其余上板验收项（千兆协商 / msata SSD 识别 / LED 呼吸接管 / 风扇 16C 起转 /
+- **重启变关机 + 风扇最低档已实机修复验证（192.168.10.55，eMMC fnOS 6.18.18）**：
+  - reboot：禁用 `&mmu600_pcie` 后两次实机重启，第二次 netconsole 抓到
+    `reboot: Restarting system`、SSH 26.8s 自动恢复；`dmesg | grep fc900000`
+    为 0 行；此前同流程卡在 `sd Stopping disk` 后再无输出、必须手动上电。
+  - 仓库现编 DTB（sha256 `15b311bf…`，与实机基线 DTB 反编译结构 diff 仅新增
+    `iommu@fc900000/status = "disabled"`）已部署到 `/boot/dtb` 并再验一次
+    重启：SSH 30.3s 自动回来，dmesg 无 `fc900000` / `arm-smmu-v3`，`pcie`
+    genpd 仍 off 但关机不再受影响；关机、断电数秒再上电自启均正常。
+  - 风扇：`board.json` `start_speed` 100→50，实机 16.6C 时 `pwm1` 由 104
+    降到 55（debugfs 实测实际占空比 2000→1042/5000ns），仍是飞牛
+    `pwm-fancontrol` 原生接管，`fancontrol` 命令行参数只剩 `-s 50` 差异。
+- 其余上板验收项（千兆协商 / msata SSD 识别 / LED 呼吸接管 /
   MAC 稳定性）仍建议逐一确认；这些是本板其它功能项，与本次修复正交。

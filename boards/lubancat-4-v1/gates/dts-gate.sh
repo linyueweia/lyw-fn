@@ -81,6 +81,20 @@ node 'pcie@fe190000' | grep -q 'status = "disabled"' \
 node 'phy@fee00000' | grep -q 'status = "okay"' \
     && ok "combphy0_ps okay（mini PCIe 通道的 combo PHY）" \
     || fail "combphy0_ps 未 okay（sata0 的 phy 挂不上）"
+# 两块 PCIe 控制器都禁用后，两个 arm,smmu-v3 必须一起 disabled（2026-12-17 实机）。
+# 根因：mmu600_pcie(@fc900000) 在 rk3588-base.dtsi 默认启用且无 power-domains/clocks；
+# 飞牛 6.18 arm-smmu-v3 绑定它后，PD_PCIE 因无 PCIe 消费者被 genpd 下电 →
+# 关机 arm_smmu_device_shutdown() 写掉电寄存器卡死 → reboot 永不出现
+# "reboot: Restarting system"（整机表现为关机不启动）。实机禁用后 reboot 26.8s 回来。
+node 'pcie@fe180000' | grep -q 'status = "disabled"' \
+    && ok "pcie2x1l1@fe180000 disabled（本板未用该控制器）" \
+    || fail "pcie2x1l1 被启用（本板 PCIe 控制器必须全 disabled，否则 PD_PCIE 上电且 SMMU 不能关）"
+node 'iommu@fc900000' | grep -q 'status = "disabled"' \
+    && ok "mmu600_pcie iommu@fc900000 disabled（否则 reboot 变关机：关机写掉电 SMMU 寄存器卡死）" \
+    || fail "mmu600_pcie 未 disabled（PCIe 全 disabled → PD_PCIE off → arm_smmu_device_shutdown 挂死，reboot 变关机）"
+node 'iommu@fcb00000' | grep -q 'status = "disabled"' \
+    && ok "mmu600_php iommu@fcb00000 disabled（无消费者 SMMU 同源风险）" \
+    || fail "mmu600_php 未 disabled（无 PCIe/PHY 消费者仍绑 arm-smmu-v3，关机风险同源）"
 
 # ---------- ⑥ GPU / NPU / 媒体：飞牛厂商模块 of_match 口径（vngpu 全家桶） ----------
 # 判据一律按【节点块】取，不做全树字符串计数（dc-a588 教训：全局计数会把
