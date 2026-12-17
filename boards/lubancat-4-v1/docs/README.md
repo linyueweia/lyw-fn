@@ -37,11 +37,11 @@
    留档在 `uboot/README.md` 下节。
 5. **风扇曲线 16C 起转 / 42C 全速**（用户口径）：temp_div=350 把真实
    16..42C 映射到飞牛 fancontrol 的 45..120C 感知区间（dc-a588 同款配方）。
-   最低档 `start_speed` 由 100 下调为 **50**（2026-12-17 实机）：16.6C 时
+   最低档 `start_speed` 由 100 下调为 **20**（2026-12-17 实机）：16.6C 时
    `start_speed=100` → `pwm1=104/255`（debugfs 实测占空比 2039/5000ns≈41%），
-   用户体感接近满速；改 50 后同温度 `pwm1=55/255`（1042/5000ns≈21%），
-   随后按 16..42C 曲线线性升到 255。无自写脚本，仍是飞牛 `pwm-fancontrol`
-   + `board.json` 原生接管。
+   50 → `pwm1=55/255` 仍偏快，10 → `pwm1=16/255`；定为 **20** 后同温度
+   `pwm1≈26/255`（约 10%，微转），随后按 16..42C 曲线线性升到 255。
+   无自写脚本，仍是飞牛 `pwm-fancontrol` + `board.json` 原生接管。
 6. LED 由飞牛接管：board.json 声明 `sys_status_led`（跟 6.18 树 DTB 实名，
    注意 vendor 叫 sys_led，两个名不一样），`led-set.service` 首启接管。
 7. **NPU 供电域 + 供电轨 selector（2026-12-17 实机取证，核心修复）**：
@@ -131,8 +131,8 @@ refs/SHA256SUMS / README.md         四方考证与事实提取结论
     `iommu@fc900000/status = "disabled"`）已部署到 `/boot/dtb` 并再验一次
     重启：SSH 30.3s 自动回来，dmesg 无 `fc900000` / `arm-smmu-v3`，`pcie`
     genpd 仍 off 但关机不再受影响；关机、断电数秒再上电自启均正常。
-  - 风扇：`board.json` `start_speed` 100→50，实机 16.6C 时 `pwm1` 由 104
-    降到 55（debugfs 实测实际占空比 2000→1042/5000ns），仍是飞牛
-    `pwm-fancontrol` 原生接管，`fancontrol` 命令行参数只剩 `-s 50` 差异。
+  - 风扇：`board.json` `start_speed` 100→50→20，实机 16.6C 时 `pwm1` 依次为
+    104 → 55 → 26（约 41% → 21% → 10%，16C 微转），仍是飞牛
+    `pwm-fancontrol` 原生接管，`fancontrol` 命令行参数只剩 `-s 20` 差异。
 - 其余上板验收项（千兆协商 / msata SSD 识别 / LED 呼吸接管 /
   MAC 稳定性）仍建议逐一确认；这些是本板其它功能项，与本次修复正交。

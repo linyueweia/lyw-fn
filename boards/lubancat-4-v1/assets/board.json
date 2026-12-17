@@ -22,12 +22,12 @@
       "name": "CPU-FAN",
       "tsysfs": "/sys/class/thermal/thermal_zone0/temp",
       "fsysfs": "/sys/devices/platform/pwm-fan/hwmon/hwmon0/pwm1",
-      "start_speed": 50,
+      "start_speed": 20,
       "start_temp": 45,
       "max_speed": 255,
       "temp_div": 350,
       "verbose": false,
-      "note": "用户口径 16C 起转 / 42C 全速：飞牛 fancontrol 满速点固定在感知温度 120C，用 -d 350 把真实 16..42C 映射到 45..120C；start_speed=50 是最低档（实机 16.6C 时 pwm≈55/255，原 100 时 104/255 体感近满速）"
+      "note": "用户口径 16C 起转 / 42C 全速：飞牛 fancontrol 满速点固定在感知温度 120C，用 -d 350 把真实 16..42C 映射到 45..120C；start_speed=20 是最低档（实机 16.6C 时 pwm≈26/255≈10%，原 100→104/255、50→55/255，16C 应为微转）"
     }
   ]
 }
