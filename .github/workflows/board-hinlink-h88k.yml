@@ -42,6 +42,14 @@ jobs:
       - name: Python 版本（tomllib 需要 3.11+）
         run: python3 -V
 
+      # led-gate（LED 适配判据）用 fdtget 从 DTB 取 /leds 下的 label/节点名，它的自测也用
+      # dtc 现编一个最小 DTB 来证明「读层不会永远返回空」。缺工具时它按失败退出 —— 这是
+      # 该有的行为（工具缺失不能静默降级成通过），所以 CI 必须把 device-tree-compiler 装上。
+      - name: 安装 fdtget / dtc（LED 适配判据的读层）
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq device-tree-compiler
+
       # 单一入口：与本地 `bash tools/verify-all.sh` 跑的是同一串判据。
       # 分步骤各写一遍是合并前的老毛病 —— workflow 里少一条，本地绿、CI 绿，
       # 而那条判据其实谁都没跑（7 仓时代"六环门禁"就是这么退化的）。
