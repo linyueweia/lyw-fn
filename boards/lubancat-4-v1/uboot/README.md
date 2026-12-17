@@ -4,12 +4,44 @@
 
 | 项 | 值 |
 |---|---|
-| sha256（完整前缀件 = sha256_source） | `306ae3c20b35576a2cd9a5f8ff6cfcedfe85d1fb5e1bcde7840d446a59aa5b42` |
-| sha256（[17408:] 切片 = 喂进镜像的字节） | `5c031302fcdd41727fec885643f8c78595c619e7524179470d33d63478be279b` |
+| sha256（完整前缀件 = sha256_source） | `98474f532e449bd93f14e599c8ed9ac2a5ee3b5e7f0ae1a5b595dd65b87de0a5`（armbian 件） |
+| sha256（[17408:] 切片 = 喂进镜像的字节） | `14daf61d5706f26dae3a9ecf75ccf46c33f0aeb4574beedf5e562d9522f320a2`（armbian 件） |
 | 注入 | `src_offset=17408`，`offset=17408`，`window=16777216` |
 | 魔数自证 | GPT@512 ✓ / RKNS@0x8000 ✓ / FIT@0x800000 ✓ |
+| 引导件 | armbian 官方主线 U-Boot（SPL `2024.10-OpenWrt` / FIT 内 `2026.07_armbian`，实机验证通过） |
 
-## 产地与构造（2026-12-14）
+## 【重要】2026-12-17 实机纠正：引导链改用 armbian 官方主线 U-Boot
+
+**原野火 BSP 引导件实测必崩**：飞牛基镜像自带 armbian 风格 boot.scr，把 fnEnv.txt
+载到 `load_addr=0x9000000` 再 `env import -t`；野火 BSP U-Boot（`#jiawen`, 2017.09）
+的 `0x9000000` 落在保留区，执行 boot.scr 即 `SError (esr 0xbe000011)`，串口全程取证：
+
+```
+U-Boot 2017.09-gce67cf027d-241224 #jiawen
+Found U-Boot script /boot.scr → ## Executing script at 00500000
+"Error" handler, esr 0xbe000011
+x0=0x9000000  x2=0x97(fnEnv.txt 151B)  x4="lfile=vm"(kernelfile=vmlinuz 片段)
+```
+
+根因是**引导件内存布局与 armbian boot.scr 不兼容**，不是 DTS/内核/fnEnv 问题。
+boot.scr 里 load_addr 写死，改 fnEnv 无效，只能换引导件。注意野火官方
+refs_boot.scr 自己也用 `env import`，说明野火 U-Boot 支持该命令——冲突的是地址。
+
+**修复实证**：换 armbian 官方 LubanCat-4 主线 U-Boot（SPL `2024.10-OpenWrt` /
+FIT 内 `2026.07_armbian`）后，同一张 TF 卡、同一 boot.scr/fnEnv/内核/DTB，
+只换引导区（GPT 与 p1/p2 数据不动），2026-12-17 实机从 TF 卡启动成功：
+
+```
+U-Boot SPL 2024.10-OpenWrt → Booting using the fdt blob → Starting kernel ...
+systemd: boot.mount / led-set / pwm-fancontrol / maligpu-fw-symlink /
+        dpdk / containerd / libvirtd / smbd / ssh 全 OK
+Hostname: trim / Acquiring IP... / trim login:        ← fnOS 完整起来
+```
+
+写入窗口 `[17408, 16MiB)`，尾部全 0x00 填充；`[17408:]` 有效字节与实机写段
+逐字节相等，`image-gate` 三魔数断言保持成立。
+
+## 产地与构造（2026-12-14，野火件已被上节取代，留档参考）
 
 **唯一来源**：野火官方 Debian12 镜像
 `lubancat-rk3588-debian12-lite-20260904_update.img`（2,282,685,002 B），
@@ -40,11 +72,18 @@ RKFW 壳内嵌 RKAF 包（`rkimage.py` 拆包，**壳级 MD5 校验通过**
   （差异仅在 size/hash 预期位）；③ `rkimage.py info` 权威解析回读
   "ID block v2 — 2 images, DDR init (TPL) 74.0 KB + loader (SPL) 234.0 KB"
 
-### 为什么不用 ophub / armbian 的引导件
+### 关于"为什么改用 armbian 引导件"（原决策已被实机推翻）
 
-第三方个人适配镜像按本仓口径只能当参考（G68 先例），引导链取野火
-官方原厂件 —— 本 payload 的 DDR init（rk3588_ddr_lp4_1848M）与 loader
-全部来自野火官方镜像，来源可追溯到一次可复核的拆包 + MD5。
+初版曾按本仓"引导链取野火官方原厂件、不用第三方/ophub/armbian 引导件"
+的原则（G68 先例）选定野火 BSP 件，理由见上方 2026-12-14 留档。但 2026-12-17
+真板上电证明该决策在本板**不成立**：野火 BSP U-Boot 与飞牛基镜像自带的
+armbian boot.scr 内存布局冲突，必崩 SError（见开头取证）。
+
+本仓"第三方个人适配镜像只能当参考"的红线针对的是**来源不可追溯的个人改包**；
+本次采用的 armbian 官方 LubanCat-4 引导件是**上游官方件、来源可追溯**（SPL
+`2024.10-OpenWrt`，FIT 内 `2026.07_armbian`，从 armbian 官方镜像提取，
+sha256 钉死），且是唯一能让飞牛基镜像 armbian boot.scr 正常引导的引导链，
+已实机验证。故本板破例采用 armbian 官方引导链，偏离理由完整留档于此。
 
 ## 验证链（用户口径：载荷必须百分百正确）
 

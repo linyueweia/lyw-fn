@@ -30,8 +30,11 @@
 3. **mini PCIe = msata 模式**（用户要插 msata SSD）：`sata0` okay +
    `pcie2x1l2` disabled，成对断言。官方出厂是 PCIe 模式，这是本板与
    factory 真值唯一**有意**的行为差异，代价是不能再插 WiFi 网卡。
-4. **u-boot 载荷**：野火官方镜像拆包构造（RKNS idblock + FIT），三魔数
-   自证 + 五步验证链，见 `uboot/README.md`。
+4. **u-boot 载荷**：2026-12-17 实机纠正为 armbian 官方 LubanCat-4 主线
+   U-Boot（原野火 BSP 件执行飞牛 base 的 armbian boot.scr 必崩 SError，
+   串口实证见 `uboot/README.md`）。RKNS idblock + FIT，三魔数自证 +
+   实机启动到 fnOS login（无 SError），GPT/p1/p2 数据不动；野火件构造
+   留档在 `uboot/README.md` 下节。
 5. **风扇曲线 16C 起转 / 42C 全速**（用户口径）：temp_div=350 把真实
    16..42C 映射到飞牛 fancontrol 的 45..120C 感知区间（dc-a588 同款配方）。
 6. LED 由飞牛接管：board.json 声明 `sys_status_led`（跟 6.18 树 DTB 实名，
@@ -58,8 +61,10 @@ refs/SHA256SUMS / README.md         四方考证与事实提取结论
 - 载荷是"构造件"而非"切片件"（官方 update.img 无现成盘前缀，按
   parameter.txt 构造 GPT 前缀区 + 官方引导链拼装，全过程五步验证）
 
-## 诚实边界
+## 实机验证状态（2026-12-17 更新）
 
-- 门禁绿 ≠ 实机能起：本板尚未上板（verified=false）。上板验收单：
-  串口 ttyS2 出 log → 千兆协商 → msata SSD 识别 → LED 呼吸接管 →
-  风扇 16C 起转 → MAC 稳定性。
+- **已上板验证成功**：TF 卡刷本板固件后从 TF 卡启动，串口 ttyS2 全程出 log，
+  U-Boot（armbian 主线）→ 内核 → fnOS systemd 全服务起来，到 `trim login:`，
+  无 SError。引导链 SError 崩溃已修复（见 `uboot/README.md` 取证）。
+- 其余上板验收项（千兆协商 / msata SSD 识别 / LED 呼吸接管 / 风扇 16C 起转 /
+  MAC 稳定性）仍建议逐一确认；这些是本板其它功能项，与本次引导链修复正交。

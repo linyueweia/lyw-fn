@@ -31,16 +31,20 @@ ref = "main"
 [payload]
 # 16MiB 窗口：官方 parameter.txt 布局 uboot 8MiB@8MiB，窗口恰好覆盖
 # idbloader(sector64) + uboot 分区，不碰 16MiB 起的 boot 分区。
-# 构造：野火官方 Debian update.img 拆包（rkimage.py，MD5 校验过）→
-#   RKNS idblock（FlashData=DDR init rk3588_ddr_lp4_1848M 148blk +
-#   FlashBoot loader 468blk，条目 SHA-256 按数据重算）@ sector64
-#   + uboot.img（FIT：uboot+ATF×3+OP-TEE+fdt，8MiB 恰好填满）@ 8MiB
-#   + GPT 前缀区（按官方 parameter.txt 布局构造，装配不写入，仅前缀件格式完整）。
+# 【2026-12-17 实机纠正：引导链改用 armbian 官方主线 U-Boot】
+#   原野火 BSP 引导件（#jiawen, 2017.09）实测必崩：飞牛基镜像自带 armbian 风格
+#   boot.scr 把 fnEnv.txt 载到 load_addr=0x9000000 再 `env import -t`，野火 BSP
+#   的 0x9000000 落在保留区 → 执行 boot.scr 即 SError(esr 0xbe000011)，串口实证。
+#   armbian 官方 LubanCat-4 主线 U-Boot（SPL 2024.10-OpenWrt / FIT 内 2026.07_armbian）
+#   与 armbian boot.scr 内存布局一致，实机从 TF 卡启动到 fnOS login，全程无异常。
+#   完整取证与为何偏离"野火原厂件"原则见 uboot/README.md + docs/README.md。
+# 构造：armbian 官方 LubanCat-4 镜像引导区（RKNS idblock + FIT:
+#   U-Boot+ATF×3+OP-TEE+fdt）+ GPT 前缀区（按官方 parameter.txt 布局，
+#   装配不写入，仅前缀件格式完整）。
 # 三魔数自证：GPT@512 / RKNS@0x8000 / FIT@0x800000 全部在位。
-# 构造脚本与验证链见 docs/README.md。
 file = "uboot/lubancat4-first16m.bin"
-sha256 = "5c031302fcdd41727fec885643f8c78595c619e7524179470d33d63478be279b"          # 喂进镜像的字节（[17408:] 切片）
-sha256_source = "306ae3c20b35576a2cd9a5f8ff6cfcedfe85d1fb5e1bcde7840d446a59aa5b42"  # 完整 16MiB 前缀件（源件）
+sha256 = "14daf61d5706f26dae3a9ecf75ccf46c33f0aeb4574beedf5e562d9522f320a2"          # 喂进镜像的字节（[17408:] 切片）
+sha256_source = "98474f532e449bd93f14e599c8ed9ac2a5ee3b5e7f0ae1a5b595dd65b87de0a5"  # 完整 16MiB 前缀件（源件）
 src_offset = 17408              # 头部是 GPT 前缀区（LBA0..33），注入从 LBA34 起
 offset = 17408
 window = 16777216
