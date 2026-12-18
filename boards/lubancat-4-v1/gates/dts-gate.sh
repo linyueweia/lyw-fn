@@ -314,9 +314,14 @@ node 'pwm-fan' | grep -q 'compatible = "pwm-fan"' && ok "pwm-fan 在位" \
     || fail "缺 pwm-fan（风扇无调速）"
 node 'pwm@fd8b0000\|pwm@fd8b0000' >/dev/null 2>&1 || true
 node 'fan: pwm-fan' >/dev/null 2>&1 || true
-# 反编译后 phandle/参数全是十六进制：5000=0x1388、通道 0=0x00、pwm0 的 phandle 任意
-have 'pwms = <0x[0-9a-f]* 0x00 0x1388 0x00>' && ok "风扇 PWM = pwm0（树自带版 5ms 周期）" \
-    || fail "pwm-fan 的 pwms 不是 pwm0（5ms 周期）"
+# 反编译后 phandle/参数全是十六进制：50000=0xc350、通道 0=0x00、pwm0 的 phandle 任意
+# 2026-12-18 实机：2Pin 风扇 200kHz(0x1388) 时 10% 占空比也像满速，改 20kHz(0xc350)，
+# 与 ai-733/dc-a588/h88k 三块验证板一致；禁回 0x1388 防回归。
+have 'pwms = <0x[0-9a-f]* 0x00 0xc350 0x00>' && ok "风扇 PWM = pwm0（20kHz，2Pin 风扇通行频率）" \
+    || fail "pwm-fan 的 pwms 不是 pwm0/20kHz（期望 0xc350=50000ns）"
+if have 'pwms = <0x[0-9a-f]* 0x00 0x1388 0x00>'; then
+    fail "pwm-fan 的 pwms 回落成 0x1388=5000ns(200kHz)（2Pin 风扇 10% 也像满速）"
+fi
 
 # ---------- ⑪ /memory 不得出现 ----------
 if grep -q 'device_type = "memory"' "$DTS"; then
