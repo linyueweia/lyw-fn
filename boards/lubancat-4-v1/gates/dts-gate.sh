@@ -22,6 +22,19 @@
 #   · 2026-12-17 TF 实机取证：rk8602@42 fcs selector / i2s5_8ch /
 #     sram 去重 + rkvdec sram + rkvenc OPP 表（启动日志报错清零的防回归）
 #==========================================================================
+if [[ "${1:-}" == "--selftest" ]]; then
+    # 判据自测（负例必须红）：空 DTB 缺 model/compatible/节点，必须被本门禁拦下
+    if ! command -v dtc >/dev/null 2>&1; then echo "✗ 需要 dtc"; exit 1; fi
+    W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
+    printf '/dts-v1/;\n/ { };\n' >"$W/empty.dts"
+    dtc -I dts -O dtb -o "$W/empty.dtb" "$W/empty.dts" 2>/dev/null
+    if bash "$0" "$W/empty.dtb" >/dev/null 2>&1; then
+        echo "✗ --selftest 负例（空 DTB）没被判红 —— 判据不干活"; exit 1
+    fi
+    echo "✓ dts-gate 自测通过（负例：空 DTB 被拒）"
+    exit 0
+fi
+
 set -euo pipefail
 
 DTB="${1:?用法: dts-gate.sh <dtb 路径>}"

@@ -19,6 +19,9 @@ run() {
     fi
 }
 
+run "新板脚手架自测"              python3 tools/new-board.py --selftest
+run "标准适配流程判据自测"        python3 tools/flow-lint.py --selftest
+run "标准适配流程合规（全板）"    python3 tools/flow-lint.py
 run "契约 schema 负例自测"        python3 common/board.py selftest
 run "契约（全部板）"              python3 common/board.py verify-all
 # 框架判据：五块板必须是同一副骨架 —— 这个仓的目的不是"合到一起"，而是"固化成骨架"

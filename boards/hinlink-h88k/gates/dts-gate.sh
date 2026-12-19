@@ -15,6 +15,19 @@
 #     rockchip,rk3588-iommu；rockchip,iommu-v2 是 BSP 时代兼容串（mainline of_match 无），
 #     官方 T6 DTB 在 iommu@fdab9000 上带着它，故只允许出现在该节点（2026-10-28 改判）
 #==========================================================================
+if [[ "${1:-}" == "--selftest" ]]; then
+    # 判据自测（负例必须红）：空 DTB 缺 model/compatible/节点，必须被本门禁拦下
+    if ! command -v dtc >/dev/null 2>&1; then echo "✗ 需要 dtc"; exit 1; fi
+    W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
+    printf '/dts-v1/;\n/ { };\n' >"$W/empty.dts"
+    dtc -I dts -O dtb -o "$W/empty.dtb" "$W/empty.dts" 2>/dev/null
+    if bash "$0" "$W/empty.dtb" >/dev/null 2>&1; then
+        echo "✗ --selftest 负例（空 DTB）没被判红 —— 判据不干活"; exit 1
+    fi
+    echo "✓ dts-gate 自测通过（负例：空 DTB 被拒）"
+    exit 0
+fi
+
 set -euo pipefail
 # ERR trap：set -e 静默退出时至少告诉我们死在哪一行（踩过：grep 无匹配 + pipefail → 无声 exit 1）
 trap 'echo "  ✗ 命令失败退出 @行 $LINENO（set -e / pipefail）" >&2' ERR

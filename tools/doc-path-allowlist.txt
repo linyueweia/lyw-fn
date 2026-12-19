@@ -36,3 +36,7 @@ boards/ai-733/hooks/p1-post.sh	迁移记录 before 侧：同上
 uboot/rk3568/lyt-t68m/rk3568-lyt-t68m.dtb	迁移记录 before 侧：整链材料已折进 [payload] 使能的前 32MiB 件
 common/make-base.sh	基镜像产线仓（fnnas-base-images）的脚本，不在适配仓职责内
 
+
+# ── U-Boot 树内 DTB（[uboot].dtb 指向 U-Boot 源码树 rockchip/ 下，不是仓内文件）
+rockchip/rk3568-generic.dtb	U-Boot v2026.04 源码树内 generic RK3568 DTB（[uboot].dtb）
+rockchip/rk3588-generic.dtb	U-Boot v2026.04 源码树内 generic RK3588 DTB（[uboot].dtb）

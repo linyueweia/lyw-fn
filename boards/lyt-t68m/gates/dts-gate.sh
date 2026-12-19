@@ -8,6 +8,19 @@
 #      编码侧 devfreq 与共享 mpp-srv 复位机制互锁 → 解码任务 timeout、irq:invalid 风暴 → 整机挂死
 #   L3 内核只认 rockchip,rk3568-iommu（孤串 rockchip,iommu-v2 不注册 SMMU）；
 #      rk_vcodec.ko of_match 认 rockchip,vpu-encoder-v2、不认 rockchip,rk3568-vepu
+if [[ "${1:-}" == "--selftest" ]]; then
+    # 判据自测（负例必须红）：空 DTB 缺 model/compatible/节点，必须被本门禁拦下
+    if ! command -v dtc >/dev/null 2>&1; then echo "✗ 需要 dtc"; exit 1; fi
+    W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
+    printf '/dts-v1/;\n/ { };\n' >"$W/empty.dts"
+    dtc -I dts -O dtb -o "$W/empty.dtb" "$W/empty.dts" 2>/dev/null
+    if bash "$0" "$W/empty.dtb" >/dev/null 2>&1; then
+        echo "✗ --selftest 负例（空 DTB）没被判红 —— 判据不干活"; exit 1
+    fi
+    echo "✓ dts-gate 自测通过（负例：空 DTB 被拒）"
+    exit 0
+fi
+
 set -u
 DTB="${1:?用法: dts-gate.sh <dtb>}"
 [ -f "$DTB" ] || { echo "✗ 找不到 DTB: $DTB"; exit 1; }

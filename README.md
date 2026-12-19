@@ -14,7 +14,14 @@
 >   `tools/dts-coverage.py` 判全量覆盖（基线节点不能丢，GPU/NPU/VPU/RGA/MPP-SRV/JPEG 必须 okay，
 >   RK3588 另含 JPEG 编码与 AV1，两路 SoC 均含 crypto；电源/LED/PWM/USB/HDMI/音频/时钟/
 >   存储/网络/温控齐全），构建期强制运行。
-> - **C. 一套流程**：新板照本文与 `docs/框架标准.md` 走，契约/构建/门禁/编排全部共享。
+> - **C. 一套流程（唯一标准，7 板 + 新增板同等适用）**：全部板必须走
+>   [`docs/标准适配流程.md`](docs/标准适配流程.md) 的 F1–F8 流水线（取证 → 事实表 → 标准 B DTS →
+>   契约 → 判据 → 编译覆盖 → 装配镜像 → 实机验收），逐项清单见
+>   [`docs/新板适配清单.md`](docs/新板适配清单.md)，操作命令见
+>   [`docs/从原厂固件到板级适配.md`](docs/从原厂固件到板级适配.md)。
+>   流程产物由 `tools/flow-lint.py` 强制判（接入 `verify-all.sh` 与 CI），流程图/字段/编排全部共享。
+> - **新增板一键脚手架**：`tools/new-board.py`（`collect` / `init` / `check` / `--selftest`）——
+>   生成骨架 + 原厂取证 + 对照表 + 契约 + 判据 + 登记 workflow，并跑全套静态门禁。
 
 ## 为什么合并（不是"整理仓库"，是消灭一类缺陷）
 
@@ -95,6 +102,8 @@ common/
   lib/need-root.sh    # 需要 root 的脚本统一入口（自己 exec sudo 重启，不指望调用方记得）
 tools/                # 契约门禁、工作流生成、分片策划、编排推演、链接审计、提权入口检查
   framework-lint.py   # 标准板骨架判据（六条：目录/DTB入口/说明件/事实表/内核口径/载荷标准）
+  flow-lint.py        # 标准适配流程合规判据（refs 真值/文档/配方/判据自测/工作流，全板一视同仁）
+  new-board.py        # 新增板一键脚手架（collect/init/check：取证+骨架+对照表+门禁）
   uboot-lint.py       # 标准 A：自建 U-Boot 契约/版本/零预构建件门禁
   dts-source-lint.py  # 标准 B：DTS 必须 include 内核 SoC dtsi，禁止 dump
   dts-coverage.py     # 标准 B：全量节点/加速器/外设覆盖门禁（驱动/静态自测）
@@ -102,6 +111,9 @@ tools/                # 契约门禁、工作流生成、分片策划、编排�
   offline-read/       # Windows 免驱离线读盘（ext4/btrfs 取证）
 templates/            # 每板工作流模板（生成物）
 docs/框架标准.md     # **标准骨架**：三件替换 / 七件套 / 字段表 / 门禁三层 / 统一加板流程
+docs/标准适配流程.md # **唯一标准适配流程** F1–F8（全部现有板 + 新增板强制遵循）
+docs/从原厂固件到板级适配.md # 流程详细操作手册（含"只有原厂系统"采集/取证/写 DTS/验收）
+docs/新板适配清单.md # F1–F8 逐项打勾清单
 docs/迁移对照.md      # 旧仓 → 本仓逐项对照（含「刻意没搬」的理由）
 docs/pitfalls/        # 统一坑库（飞牛线）
 ```
