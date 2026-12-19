@@ -114,7 +114,7 @@
 		power-domains = <&power 0xa>;
 		rockchip,srv = <&bd_mpp_srv>;
 		rockchip,taskqueue-node = <0x5>;
-		rockchip,resetgroup-node = <&bd_regulator>;
+		rockchip,resetgroup-node = <5>;
 		iommus = <&bd_iommu_3>;
 		status = "okay";
 	};
@@ -176,7 +176,7 @@
 		iommus = <&bd_iommu_2>;
 		rockchip,srv = <&bd_mpp_srv>;
 		rockchip,taskqueue-node = <0x1>;
-		rockchip,resetgroup-node = <&gic>;
+		rockchip,resetgroup-node = <1>;
 		power-domains = <&power 0xa>;
 		status = "okay";
 	};
@@ -427,7 +427,7 @@
 		iommus = <&vdec_mmu>;
 		rockchip,srv = <&bd_mpp_srv>;
 		rockchip,taskqueue-node = <0x4>;
-		rockchip,resetgroup-node = <&cpu0_opp_table>;
+		rockchip,resetgroup-node = <4>;
 		rockchip,sram = <&vdec_sram>;
 		rockchip,rcb-iova = <0x10000000 0x10000>;
 		rockchip,rcb-min-width = <0x200>;
@@ -472,7 +472,7 @@
 		node-name = "rkvenc";
 		rockchip,srv = <&bd_mpp_srv>;
 		rockchip,taskqueue-node = <0x3>;
-		rockchip,resetgroup-node = <&l3_cache>;
+		rockchip,resetgroup-node = <3>;
 		power-domains = <&power 0xe>;
 		status = "okay";
 		venc-supply = <&bd_DCDC_REG1>;
@@ -536,7 +536,7 @@
 		iommus = <&vepu_mmu>;
 		rockchip,srv = <&bd_mpp_srv>;
 		rockchip,taskqueue-node = <0x2>;
-		rockchip,resetgroup-node = <&scmi_clk>;
+		rockchip,resetgroup-node = <2>;
 		power-domains = <&power 0xa>;
 		status = "okay";
 	};
@@ -1667,11 +1667,11 @@
 };
 
 &cpu_thermal {
-	thermal-sensors = <0x9b 0x0>;
+	thermal-sensors = <&tsadc 0x0>;
 };
 
 &gpu_thermal {
-	thermal-sensors = <0x9b 0x1>;
+	thermal-sensors = <&tsadc 0x1>;
 };
 
 &{/timer} {

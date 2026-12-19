@@ -2735,32 +2735,32 @@
 };
 
 &bigcore0_thermal {
-	thermal-sensors = <0xea 0x1>;
+	thermal-sensors = <&tsadc 0x1>;
 };
 
 &bigcore2_thermal {
-	thermal-sensors = <0xea 0x2>;
+	thermal-sensors = <&tsadc 0x2>;
 };
 
 &center_thermal {
-	thermal-sensors = <0xea 0x4>;
+	thermal-sensors = <&tsadc 0x4>;
 };
 
 &gpu_thermal {
-	thermal-sensors = <0xea 0x5>;
+	thermal-sensors = <&tsadc 0x5>;
 };
 
 &little_core_thermal {
-	thermal-sensors = <0xea 0x3>;
+	thermal-sensors = <&tsadc 0x3>;
 };
 
 &npu_thermal {
-	thermal-sensors = <0xea 0x6>;
+	thermal-sensors = <&tsadc 0x6>;
 };
 
 &package_thermal {
 	polling-delay = <0x3e8>;
-	thermal-sensors = <0xea 0x0>;
+	thermal-sensors = <&tsadc 0x0>;
 	bd_cooling_maps: cooling-maps {
 	};
 };

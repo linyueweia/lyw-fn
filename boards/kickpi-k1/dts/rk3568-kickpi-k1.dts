@@ -271,7 +271,7 @@
 		clocks = <&cru 0xf6 &cru 0xf7 &cru 0xf8>;
 		rockchip,srv = <&bd_mpp_srv>;
 		rockchip,taskqueue-node = <0x5>;
-		rockchip,resetgroup-node = <&bd_regulator>;
+		rockchip,resetgroup-node = <5>;
 		reg = <0x0 0xfdef0000 0x0 0x500>;
 		reset-names = "rst_a", "rst_h", "rst_s";
 	};
@@ -345,7 +345,7 @@
 		clocks = <&cru 0xfb &cru 0xfc>;
 		rockchip,srv = <&bd_mpp_srv>;
 		rockchip,taskqueue-node = <0x1>;
-		rockchip,resetgroup-node = <&gic>;
+		rockchip,resetgroup-node = <1>;
 		reg = <0x0 0xfded0000 0x0 0x400>;
 		reset-names = "video_a", "video_h";
 	};
@@ -858,7 +858,7 @@
 		rockchip,rcb-min-width = <0x200>;
 		rockchip,srv = <&bd_mpp_srv>;
 		rockchip,taskqueue-node = <0x4>;
-		rockchip,resetgroup-node = <&cpu0_opp_table>;
+		rockchip,resetgroup-node = <4>;
 		interrupt-names = "irq_dec";
 		rockchip,rcb-iova = <0x10000000 0x10000>;
 		reg = <0x0 0xfdf80200 0x0 0x400 0x0 0xfdf80100 0x0 0x100>;
@@ -904,7 +904,7 @@
 		node-name = "rkvenc";
 		rockchip,srv = <&bd_mpp_srv>;
 		rockchip,taskqueue-node = <0x3>;
-		rockchip,resetgroup-node = <&l3_cache>;
+		rockchip,resetgroup-node = <3>;
 		interrupt-names = "irq_enc";
 		reg = <0x0 0xfdf40000 0x0 0x400>;
 		reset-names = "video_a", "video_h", "video_core";
@@ -1071,7 +1071,7 @@
 		clocks = <&cru 0xfd &cru 0xfe>;
 		rockchip,srv = <&bd_mpp_srv>;
 		rockchip,taskqueue-node = <0x2>;
-		rockchip,resetgroup-node = <&scmi_clk>;
+		rockchip,resetgroup-node = <2>;
 		reg = <0x0 0xfdee0000 0x0 0x400>;
 		rockchip,disable-auto-freq;
 		reset-names = "video_a", "video_h";
@@ -3254,7 +3254,7 @@
 	bd_soc_thermal: soc-thermal {
 		polling-delay-passive = <0x64>;
 		polling-delay = <0x3e8>;
-		thermal-sensors = <0xa3 0x0>;
+		thermal-sensors = <&tsadc 0x0>;
 		bd_trips: trips {
 			bd_cpu_alert0: cpu_alert0 {
 				temperature = <0x11170>;
@@ -3282,7 +3282,7 @@
 };
 
 &gpu_thermal {
-	thermal-sensors = <0xa3 0x1>;
+	thermal-sensors = <&tsadc 0x1>;
 };
 
 &tsadc {

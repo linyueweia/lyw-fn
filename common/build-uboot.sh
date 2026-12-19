@@ -61,11 +61,16 @@ RKBIN_DIR="${RKBIN_DIR:-$ROOT/.rkbin}"
 [[ -f "$FRAG" ]] || { echo "✗ 缺板级配置片段: $FRAG" >&2; exit 1; }
 [[ -f "$DTS_FRAG" ]] || DTS_FRAG=""
 
-# 工具检查
+# 工具检查（统一 PATH，确保 make/binman 与这里用的是同一个 python3）
+export PATH="/usr/bin:/bin:/usr/local/bin:$PATH"
 command -v "${CROSS}gcc" >/dev/null || { echo "✗ 缺交叉编译器 ${CROSS}gcc（apt install gcc-aarch64-linux-gnu）" >&2; exit 1; }
-for t in bison flex python3 swig; do
-    command -v "$t" >/dev/null || { echo "✗ 缺构建依赖: $t" >&2; exit 1; }
+for t in bison flex bc python3 swig; do
+    command -v "$t" >/dev/null || { echo "✗ 缺构建依赖: $t（apt install bison flex bc swig）" >&2; exit 1; }
 done
+# U-Boot binman 打包 FIT（BL31/TEE ELF）硬依赖 pyelftools；缺它会在编译末尾才报
+# "Failed to read ELF file: Python: No module named 'elftools'"，这里提前拦住。
+python3 -c 'import elftools' >/dev/null 2>&1 \
+    || { echo "✗ 缺 python3-pyelftools（apt install python3-pyelftools）；binman 无法解析 BL31 ELF" >&2; exit 1; }
 
 step() { echo; echo "==== $* ===="; }
 step "0) 准备源码（$BOARD / $SOC）"
@@ -122,7 +127,6 @@ if [[ -n "$DTS_FRAG" ]] && grep -qvE '^\s*(#|$)' "$DTS_FRAG"; then
     echo "  已叠加 U-Boot 板级 DTS 片段"
 fi
 
-PATH=/usr/bin:/bin:/usr/local/bin:$PATH
 make -C "$SRC_DIR" O="$OBJ" CROSS_COMPILE="$CROSS" "$DEFCONFIG" >/dev/null
 # 把 fragment 合并进 .config（scripts/config 逐键设置），再 olddefconfig 收敛
 while IFS= read -r line; do

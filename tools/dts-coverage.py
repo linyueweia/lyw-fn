@@ -276,6 +276,27 @@ def check_dtb(bid, dtb_path, kernel_dir=None, soc=None):
     need("温控", lambda p, n: p == "/thermal-zones" or bool(re.match(r"^/tsadc@", p)),
          "/thermal-zones /tsadc@*")
 
+    # ③b 引用正确性：温控 sensor 必须是真正的 phandle（不能是转换残留裸数字），
+    # taskqueue/resetgroup 必须是小编号索引（不能误写成 &label 变成大 phandle）。
+    ph2path = {}
+    for p, n in nodes.items():
+        for k in ("phandle", "linux,phandle"):
+            if k in n["props"] and len(n["props"][k]) == 4:
+                ph2path[int.from_bytes(n["props"][k], "big")] = p
+    for p, n in nodes.items():
+        if re.match(r"^/thermal-zones/[^/]+$", p) and "thermal-sensors" in n["props"]:
+            v = n["props"]["thermal-sensors"]
+            w = [int.from_bytes(v[i:i+4], "big") for i in range(0, len(v), 4)]
+            tgt = ph2path.get(w[0]) if w else None
+            if not tgt or not ("tsadc" in _prop_str(nodes[tgt], "compatible")
+                               or "#thermal-sensor-cells" in nodes[tgt]["props"]):
+                errs.append(f"[{bid}] {p} thermal-sensors 不是有效 phandle（值 {hex(w[0]) if w else '空'}）")
+        for k in ("rockchip,resetgroup-node", "rockchip,taskqueue-node"):
+            if k in n["props"] and len(n["props"][k]) == 4:
+                val = int.from_bytes(n["props"][k], "big")
+                if val > 0x3F:
+                    errs.append(f"[{bid}] {p} {k}={hex(val)} 异常（应为小整数索引，疑似误写 &label）")
+
     # ④ 摘要
     return errs, {
         "total": len(nodes),
@@ -301,8 +322,8 @@ SELFTEST_GOOD = """/dts-v1/;
     mmc@fe2b0000 { status = "okay"; };
     pcie@fe260000 { status = "okay"; };
     ethernet@fe010000 { status = "okay"; };
-    thermal-zones { };
-    tsadc@fe710000 { status = "okay"; };
+    thermal-zones { cpu-thermal { thermal-sensors = <&tsadc 0>; }; };
+    tsadc: tsadc@fe710000 { compatible = "rockchip,rk3568-tsadc"; status = "okay"; };
     gpu@fde60000 { compatible = "arm,mali-bifrost"; status = "okay"; };
     npu@fde40000 { compatible = "rockchip,rk3568-rknpu"; status = "okay"; };
     rkvdec@fdf80200 { compatible = "rockchip,rkv-decoder-rk3568"; status = "okay"; };
@@ -338,6 +359,7 @@ def selftest():
             ("HDMI 被删", 'hdmi@fe0a0000 { status = "okay"; };', ""),
             ("GPU 未启用", 'gpu@fde60000 { compatible = "arm,mali-bifrost"; status = "okay"; };',
              'gpu@fde60000 { compatible = "arm,mali-bifrost"; status = "disabled"; };'),
+            ("温控 sensor 裸数字", 'thermal-sensors = <&tsadc 0>;', 'thermal-sensors = <0x1234 0>;'),
         ]:
             bad = build(SELFTEST_GOOD.replace(old, new), "bad")
             e, _ = check_dtb("t", bad)
@@ -355,7 +377,7 @@ def selftest():
         print("✗ " + f, file=sys.stderr)
     if fails:
         return 1
-    print("✓ dts-coverage 自测通过（正例 1 / 负例 6）")
+    print("✓ dts-coverage 自测通过（正例 1 / 负例 7）")
     return 0
 
 
