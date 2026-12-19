@@ -13,8 +13,9 @@
 #     -> binman 产出 u-boot-rockchip.bin（eMMC 布局，FIT@0x7f8000）
 #        + u-boot-rockchip-spi.bin（SPI 变体，FIT@0x60000）
 #
-# 写到镜像偏移 17408（0x8000）后：u-boot-rockchip.bin 的 RKNS 落 0x8000、
-# FIT 落 0x800000，正好满足契约 require_magic=["RKNS@0x8000","FIT@0x800000"]。
+# 产物是 Rockchip 标准件：RKNS@0x0 / FIT@0x7f8000，必须落到启动介质 0x8000（LBA64）。
+# 装配器（assemble.sh）把它封装进 [17408, window) 窗口时前置 0x3c00 字节，
+# 使 RKNS 落镜像 0x8000、FIT 落 0x800000，满足 require_magic 双魔数。
 #
 # 用法：
 #   bash common/build-uboot.sh <board> [--source-dir DIR] [--rkbin-dir DIR]

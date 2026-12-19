@@ -52,7 +52,7 @@ REQ_KEYS = (
     "id", "name", "soc", "model_id", "model_name",
     "kernel.repo", "kernel.ref",
     "dtb.name", "dtb.dts",
-    "payload.build", "payload.offset", "payload.window", "payload.require_magic",
+    "payload.build", "payload.offset", "payload.window", "payload.require_magic", "payload.pad",
     "uboot.source", "uboot.tag", "uboot.rkbin", "uboot.rkbin_ref",
     "uboot.defconfig", "uboot.defconfig_fragment", "uboot.dtb", "uboot.uboot_fragment",
     "base.repo", "base.tag", "base.asset", "base.label",
@@ -253,6 +253,7 @@ build = "uboot"
 offset = 17408
 window = 16777216
 require_magic = ["RKNS@0x8000", "FIT@0x800000"]
+pad = true
 
 [uboot]
 source = "https://github.com/u-boot/u-boot.git"

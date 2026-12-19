@@ -31,11 +31,15 @@ ref = "main"
 [payload]
 # 仓内自建 U-Boot（标准 A）：固化「主线 U-Boot v2026.04 + rkbin DDR/BL31 + binman」。
 # 装配时消费 common/build-uboot.sh 产物 build/uboot/ai-733/u-boot-rockchip.bin；
-# 写到镜像 0x8000 后自然满足 RKNS@0x8000 / FIT@0x800000（binman 把 FIT 放在 0x7f8000）。
+# 产物是 RKNS@0x0 / FIT@0x7f8000；装配器在窗口头补 0x3c00 字节使 RKNS 落
+# 镜像 0x8000、FIT 落 0x800000（满足 require_magic）。
 build = "uboot"
 offset = 17408
 window = 16777216
 require_magic = ["RKNS@0x8000", "FIT@0x800000"]
+# 自建 u-boot-rockchip.bin 只到 FIT 尾部（约 9MB），显式补 0xFF 填满窗口；
+# 窗口止点 = p1 起点（32MiB）或 16MiB 保守止点，不会碰到分区数据。
+pad = true
 
 [uboot]
 # 与飞牛官方公开件同一条基线：U-Boot v2026.04 + rkbin（DDR/BL31）+ binman 产

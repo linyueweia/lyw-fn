@@ -8,7 +8,7 @@
   `rk3588_bl31_v1.56.elf`）
 - 配置：`generic-rk3588_defconfig` + 本目录 `defconfig.fragment`
 - 设备树：rockchip/rk3588-generic.dtb（generic；主线树内没有本板专用 U-Boot DTB 时的官方做法）
-- 产物：`u-boot-rockchip.bin`（eMMC，FIT@0x7f8000；注入镜像 0x8000 后 = RKNS@0x8000 / FIT@0x800000）
+- 产物：`u-boot-rockchip.bin`（eMMC 标准件，RKNS@0x0 / FIT@0x7f8000；装配器封装到 [17408, window) 时前置 0x3c00 字节，落盘为 RKNS@0x8000 / FIT@0x800000）
   以及 `u-boot-rockchip-spi.bin`（SPI 变体，FIT@0x60000，供参考/SPI 启动）
 
 `uboot/SHA256SUMS` 记录本目录源码配置件的自校验（由 `tools/uboot-lint.py --update` 生成）；

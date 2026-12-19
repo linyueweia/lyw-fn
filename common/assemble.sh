@@ -92,10 +92,30 @@ else
     if [[ "$PAYLOAD_BUILD" == "uboot" ]]; then
         SRC="${PAYLOAD_ARG:-$ROOT/build/uboot/$BOARD/u-boot-rockchip.bin}"
         [[ -f "$SRC" ]] || fail "自建 U-Boot 产物不在位：$SRC（先跑 bash common/build-uboot.sh $BOARD，或 CI uboot job）"
-        cp -f "$SRC" "$PAYLOAD"
-        GOT="$(sha256sum "$PAYLOAD" | awk '{print $1}')"
-        PAYLOAD_SHA="$GOT"
-        ok "载荷 = 仓内自建 U-Boot（$(basename "$SRC"), $(stat -c%s "$PAYLOAD") B, sha256 ${GOT:0:16}…）"
+        # build-uboot.sh 的 u-boot-rockchip.bin 是 Rockchip 标准件：RKNS@0x0、FIT@0x7f8000，
+        # 必须落到启动介质偏移 0x8000（LBA64）。我们的载荷窗口从 17408（LBA34，
+        # GPT 分区项区结束）起，所以这里在文件头补 0x8000-17408=0x3c00 字节，
+        # 再按 0xFF 补满到窗口尾；这样注入后才是 RKNS@0x8000 / FIT@0x800000。
+        # 直接把标准件 cp 进窗口会让 RKNS 落到 0x4400 —— 能过长度检查但机器不启动。
+        RAWSZ="$(stat -c%s "$SRC")"
+        PAYLOAD_SHA="$(python3 - "$SRC" "$PAYLOAD" "$PAYLOAD_OFF" "$PAYLOAD_WIN" <<'PY'
+import hashlib, sys
+src, dst, off, win = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
+b = open(src, "rb").read()
+assert b[:4] == b"RKNS", f"u-boot 产物缺 RKNS@0x0（实际 {b[:4]!r}）"
+fit = 0x7f8000
+assert b[fit:fit+4] == b"\xd0\x0d\xfe\xed", f"u-boot 产物 FIT 不在 0x7f8000（实际 {b[fit:fit+4].hex()}）"
+lead = 0x8000 - off
+need = win - off
+buf = b"\x00" * lead + b
+if len(buf) > need:
+    sys.exit(f"u-boot 载荷 {len(buf)} B 超出窗口 {need} B")
+buf += b"\xff" * (need - len(buf))
+open(dst, "wb").write(buf)
+print(hashlib.sha256(buf).hexdigest())
+PY
+)" || fail "u-boot 窗口封装失败"
+        ok "载荷 = 仓内自建 U-Boot 封装窗口（$(basename "$SRC") ${RAWSZ} B → $(stat -c%s "$PAYLOAD") B, sha256 ${PAYLOAD_SHA:0:16}…，RKNS@0x8000/FIT@0x800000）"
     elif [[ -n "$PAYLOAD_FILE" ]]; then
         SRC="$BD/$PAYLOAD_FILE"
         [[ -f "$SRC" ]] || fail "契约 [payload].file=$PAYLOAD_FILE 不在位（期望 $SRC）—— 仓内件必须随仓走"

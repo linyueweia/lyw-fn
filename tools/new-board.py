@@ -482,6 +482,7 @@ build = "uboot"
 offset = 17408
 window = 16777216
 require_magic = ["RKNS@0x8000", "FIT@0x800000"]
+pad = true
 
 [uboot]
 source = "https://github.com/u-boot/u-boot.git"

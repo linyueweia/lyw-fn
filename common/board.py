@@ -169,6 +169,9 @@ def problems(bid, root=None):
             errs.append("[payload].window 必须 > 0")
         if not p.get("require_magic"):
             errs.append("[payload].require_magic 缺失 —— 自建 U-Boot 必须钉 RKNS/FIT 魔数")
+        if p.get("pad") is not True:
+            errs.append("[payload].pad 必须为 true —— 自建 u-boot-rockchip.bin 只到 FIT 尾部（约 9MB），"
+                        "注入需显式补 0xFF 填满 16/32MiB 窗口，否则装配在注入步必红")
         p = {}   # 跳过旧载荷校验
     if not p:
         pass
