@@ -58,9 +58,9 @@ GPT：p1 BOOT ext4 @LBA65536 380MiB / p2 rootfs；uboot 区 = RKNS@0x8000 + FIT@
 | 2 | fiq-debugger | 存在（已 disabled） | 本树无此节点 | 官方飞牛口径；uart2 直出 ttyS2 |
 | 3 | /memory | — | 不写 | u-boot fdt_fixup_memory 注入（lyw-hk 对照实验） |
 | 4 | GPU/NPU/媒体 | vendor 6.1 节点 | vngpu 全家桶 | 飞牛模块 of_match |
-| 5 | WiFi AP6275P | PCIe l0 + PERST GPIO1_B4 + skip-scan-in-resume | 同，保留 | 实机 WiFi 正常 |
+| 5 | WiFi AP6275P | PCIe l0 + PERST GPIO1_B4 + skip-scan-in-resume | 同 + WL_REG_ON 供电 + `pcie@0,0/wifi@0,0`（pci14e4,449d，LPO=hym8563） | 2026-12-20 修复（见 §六）：主线 6.18 brcmfmac 原生支持 43752，缺 LPO 子节点才报 FW failed to initialize |
 | 6 | EEE | eee-broken-1000t | 同，保留（并入 mdio0 phy@1） | RTL8211F 静默丢包 |
-| 7 | 蓝牙 | wireless-bluetooth + bluetooth-platdata | uart8 + serdev `brcm,bcm43752-bt` | 厂商驱动不在本树，用主线 hci_bcm 等价物；三根控制脚与真件逐字一致 |
+| 7 | 蓝牙 | wireless-bluetooth + bluetooth-platdata（clocks=hym8563） | uart8 + serdev `brcm,bcm43752-bt`（ext_clock=hym8563） | 厂商驱动不在本树，用主线 hci_bcm 等价物；三根控制脚与真件逐字一致 |
 | 8 | IR | pwm11 remotectl | **不移植** | remotectl 是 Android BSP 厂商驱动 |
 | 9 | LCD/MIPI/触摸/摄像头 | 大量厂商节点 | 不移植 | 本板无屏无摄像头 |
 | 10 | 音频 | rockchip,multicodecs-card（厂商驱动） | 主线 simple-audio-card + es8328 | 主线驱动匹配 everest,es8328 |
@@ -91,8 +91,9 @@ uname -a                          # 6.18.18.cXXX-trim（官方飞牛内核）
 cat /proc/cmdline                 # root=PARTUUID/UUID=... cma=256M（无 614e0000）
 ls /dev/ttyS2                     # 在（无 fiq 抢占）
 grep -E "MemTotal|CmaTotal" /proc/meminfo
-lspci | grep -i wireless          # WiFi 已关闭 ⇒ 这里应当没有 Broadcom 设备
-dmesg | grep -iE 'brcmfmac|43752' # 应当一条都没有（PCIe 不使能 ⇒ 不 probe）
+lspci -nn | grep -i broadcom      # 应见 14e4:449d（AP6275P；需 WL_REG_ON 上电）
+dmesg | grep -iE 'brcmfmac|43752' # 应见 brcmfmac43752-pcie 固件加载成功、LPO clock enable
+ip link | grep wlan0              # 应出现 wlan0
 ls /dev/dri 2>/dev/null           # GPU 驱动装好后应出现
 dmesg | grep -iE 'rknpu|rocket'   # NPU 三核
 lsblk                             # eMMC/TF/SATA
@@ -105,10 +106,22 @@ lsblk                             # eMMC/TF/SATA
 - 若 r35 u-boot 的 distro_bootcmd 扫不到 p1 的 boot.scr：
   检查串口 boot_targets 输出；备选方案是从 r35 boot.scr 改造（保 DDR init、
   换 root= 指向 p2）——但那属于自造引导链，除非三件套实机失败才考虑。
-- WiFi **不再尝试**（2026-12-04 决定）：AP6275P 在主线 brcmfmac 上固件握手失败
-  （`FW failed to initialize`，`14e4:449d` 能枚举但 dongle 起不来），已把
-  `pcie2x1l0` 与 `wifi_wl_reg_on` 一并 disabled。要用 WiFi 请刷 GG 线固件
-  （vendor 6.1 内核 + 厂商固件）。
+- WiFi AP6275P（2026-12-20 重新修复并启用）：2026-12-04 曾因实机
+  `brcmf_pcie_download_fw_nvram: FW failed to initialize` 把 `pcie2x1l0` +
+  `wifi_wl_reg_on` 关闭，并误判为主线 brcmfmac 不支持 43752。复查源码与主线
+  同型板（rk3588-evb1-v10 / armsom-sige7 / khadas-edge2）后确认：
+  1. 飞牛 6.18 树 `brcmfmac` 驱动 pcie.c 的 `brcmf_pcie_fwnames[]` 已含
+     `BRCMF_FW_ENTRY(BRCM_CC_43752_CHIP_ID, ..., 43752)`，且 of.c 有
+     `devm_clk_get_optional_enabled_with_rate(dev, "lpo", 32768)`；
+  2. 官方 rootfs 已自带 `/lib/firmware/brcm/brcmfmac43752-pcie.{bin,txt,clm_blob}`；
+  3. 真正缺的是设备树里 AP6275P 的 PCI 子节点 `pcie@0,0/wifi@0,0`：
+     没有它，brcmfmac 拿不到 `clocks = <&hym8563>` / `clock-names = "lpo"`，
+     HYM8563 的 32.768kHz CLKOUT 没有消费者而保持关闭，模组缺 LPO 时钟，
+     固件下载后 ARM 不启动 → 正是 `FW failed to initialize`。
+  修复：恢复 `pcie2x1l0` okay（`vpcie3v3-supply = <&wifi_wl_reg_on>` 保证
+  WL_REG_ON 上电先于去复位）、新增 `pcie@0,0` / `wifi@0,0`（compatible
+  `pci14e4,449d`、`clocks = <&hym8563>`、`clock-names = "lpo"`），BT serdev
+  也补 `clocks = <&hym8563>` / `clock-names = "ext_clock"`。
 
 ## 七、对齐 hk 的板级件（2026-11-30 深夜补齐，"彻底完美一致"）
 
@@ -147,7 +160,7 @@ loop 节点竞态）留下的自造路径。既然 hk 的 losetup + mount 在 ru
 | 规格书条目 | 落到哪个节点 | 状态 | 备注 |
 |---|---|---|---|
 | 双千兆 RJ45 | `ethernet@fe1b0000`(GMAC0) + `pcie2x1l1`(RTL8111) | 开 | 板上第二个口走 PCIe 网卡 |
-| WiFi6 + BT5.0（AP6275P） | `pcie2x1l0` + PERST#=GPIO1_B4 + WL_REG_ON=GPIO0_C4；BT：uart8 + `brcm,bcm43752-bt` | 开 | BT 控制脚 BT_REG_ON=GPIO0_C6 / HOST_WAKE_BT=GPIO0_C5 / BT_WAKE_HOST=GPIO0_PA0 |
+| WiFi6 + BT5.0（AP6275P） | `pcie2x1l0` + `pcie@0,0/wifi@0,0`(pci14e4,449d, LPO=hym8563) + PERST#=GPIO1_B4 + WL_REG_ON=GPIO0_C4；BT：uart8 + `brcm,bcm43752-bt` | 开 | BT 控制脚 BT_REG_ON=GPIO0_C6 / HOST_WAKE_BT=GPIO0_C5 / BT_WAKE_HOST=GPIO0_PA0；固件用飞牛 rootfs 自带 brcmfmac43752-pcie.* |
 | USB 5×Host + 1×OTG | fc400000/fcd00000 host、fc000000 otg、EHCI/OHCI×2 | 开 | 厂商真件同款 |
 | SATA3.0 | `sata@fe210000` | 开 | |
 | eMMC / TF | `mmc@fe2e0000` / `mmc@fe2c0000` | 开 | hs400es / sdr104 |

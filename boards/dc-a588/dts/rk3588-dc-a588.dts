@@ -25,10 +25,12 @@
  *   · 蓝牙走主线等价物：uart8 + serdev "brcm,bcm43752-bt"（hci_bcm），
  *     BT_REG_ON=GPIO0_C6 / HOST_WAKE_BT=GPIO0_C5 / BT_WAKE_HOST=GPIO0_PA0；
  *     厂商的 bluetooth-platdata 不在本树，故不移植它
- *   · WiFi（AP6275P / BCM43752）**整体关闭** —— pcie2x1l0 + WL_REG_ON 均 disabled。
- *     原因见文件末尾 &pcie2x1l0 的取证注释：主线 brcmfmac 与这颗芯片的固件
- *     握手失败（FW failed to initialize），本树不再支持 WiFi；GG 线走 vendor
- *     6.1 内核+厂商固件才正常
+ *   · WiFi（AP6275P / BCM43752）走主线 brcmfmac：pcie2x1l0 okay + WL_REG_ON 常开
+ *     + pcie@0,0 下的 wifi@0,0 节点（pci14e4,449d + LPO 32k 时钟）。
+ *     2026-12-04 曾因 "FW failed to initialize" 关闭 WiFi；排查确认真因是漏了
+ *     AP6275P 的无线子节点，hym8563 的 32.768kHz CLKOUT 无人消费而保持关闭，
+ *     模组拿不到 LPO 时钟导致固件下载后 ARM 不启动。补上 wifi@0,0 的
+ *     clocks=<&hym8563>/clock-names="lpo" 后与主线 RK3588+AP6275P 板同构。
  *   · USB OTG 口(fc000000) 写 dr_mode="otg"：厂商真件与官方 T6 同为 otg
  *   · IR（pwm11 remotectl）改主线 gpio-ir-receiver（同引脚 GPIO3_PD5）—— remotectl 是 Android BSP 厂商驱动，
  *     unifreq 树没有；NAS 不用遥控
@@ -335,14 +337,8 @@
 	};
 
 	/* AP6275P 的 WL_REG_ON（厂商 DTS 里 WIFI,poweren_gpio）= GPIO0_C4。
-	 *
-	 * WiFi 已于 2026-12-04 整体关闭（见 &pcie2x1l0 的说明：主线 brcmfmac 与
-	 * 这颗芯片的固件握手过不去）。这里同步置 disabled，把 GPIO0_C4 释放回
-	 * 空闲状态，不再无意义地给一个不使用的模组供电。
-	 *
-	 * 注意：全树没有任何节点引用本 regulator（已 grep 自证），因此 disabled
-	 * 不会造成 -EPROBE_DEFER（USB PHY 那次踩的就是这个坑）。
-	 * 将来若要启用 WiFi，需同时把本节点与 &pcie2x1l0 改回 okay，并解决固件。 */
+	 * 模组唯一供电使能：拉高后模组内部 LDO 启动，PCIe 才能枚举到 14e4:449d。
+	 * 由 &pcie2x1l0 的 vpcie3v3-supply 引用，确保上电先于去复位。 */
 	wifi_wl_reg_on: wifi-wl-reg-on {
 		compatible = "regulator-fixed";
 		regulator-name = "wifi_wl_reg_on";
@@ -352,7 +348,6 @@
 		regulator-always-on;
 		pinctrl-names = "default";
 		pinctrl-0 = <&wifi_poweren_gpio>;
-		status = "disabled";
 	};
 };
 
@@ -703,23 +698,37 @@
 };
 
 &pcie2x1l0 {
-	/* AP6275P WiFi（P = PCIe）：**本树不启用**（2026-12-04 决定）
+	/* AP6275P WiFi（P = PCIe，BCM43752a2，14e4:449d）。
 	 *
-	 * 实机取证：WiFi 核上电、PCIe Gen1 x1 链路 up、43752(14e4:449d) 能枚举，
-	 * 但 mainline brcmfmac 在固件握手阶段失败：
-	 *   brcmf_pcie_download_fw_nvram: FW failed to initialize
-	 *   brcmf_pcie_setup: Dongle setup failed
-	 * 这与上游已知问题一致（AP6275P/BCM43752a2 在主线 brcmfmac 上需要特定
-	 * 版本的厂商固件，通用 brcmfmac43752-pcie.bin 过不了握手）。
-	 * GG 仓库那套能正常用，是因为它跑 vendor 6.1 内核 + 厂商固件/驱动栈。
-	 *
-	 * 既然本树不用 WiFi，就整条链路关掉：PCIe 控制器不使能 → 芯片不枚举
-	 * → brcmfmac 不 probe，既没有 wlan0，也不会每次开机刷上述报错。
-	 * PERST# / skip-scan-in-resume 一并留着备查（节点 disabled 时全部无效）。
+	 * 2026-12-04 实机曾报 "FW failed to initialize"（链路 up、能枚举设备），
+	 * 当时误判为主线 brcmfmac 固件不兼容而把整条链路关掉。实际根因是 DTS 缺
+	 * AP6275P 的 PCI 子节点（主线 RK3588+AP6275P 板都写 pcie@0,0/wifi@0,0）：
+	 *   · 没有 wifi@0,0 的 clocks=<&hym8563>（lpo），brcmfmac 不会去 enable
+	 *     HYM8563 的 32.768kHz CLKOUT，模组缺 LPO → 固件下载完 ARM 不启动
+	 *   · 根节点 board_type 也没法从 wifi 子节点拿；
+	 * 补上子节点（同 EVB1/Sige7/Edge2 写法）并把 WL_REG_ON 供电接进来即可。
+	 * 固件由飞牛官方 rootfs 自带：/lib/firmware/brcm/brcmfmac43752-pcie.{bin,txt}。
 	 */
+	vpcie3v3-supply = <&wifi_wl_reg_on>;
 	reset-gpios = <&gpio1 RK_PB4 GPIO_ACTIVE_HIGH>;
 	rockchip,skip-scan-in-resume;
-	status = "disabled";
+	status = "okay";
+
+	pcie@0,0 {
+		reg = <0x200000 0 0 0 0>;
+		#address-cells = <3>;
+		#size-cells = <2>;
+		ranges;
+		device_type = "pci";
+		bus-range = <0x20 0x2f>;
+
+		wifi@0,0 {
+			compatible = "pci14e4,449d";
+			reg = <0x210000 0 0 0 0>;
+			clocks = <&hym8563>;
+			clock-names = "lpo";
+		};
+	};
 };
 
 &pcie2x1l1 {
@@ -883,6 +892,10 @@
 
 	bluetooth {
 		compatible = "brcm,bcm43752-bt";
+		/* AP6275P 的 BT 核与 WiFi 共用 HYM8563 32.768kHz LPO（厂商真件把该
+		 * 时钟挂在 bluetooth-platdata 上；主线 hci_bcm 用 ext_clock 同名属性） */
+		clocks = <&hym8563>;
+		clock-names = "ext_clock";
 		pinctrl-names = "default";
 		pinctrl-0 = <&bt_reg_on &bt_host_wake &bt_wake_host>;
 		shutdown-gpios = <&gpio0 RK_PC6 GPIO_ACTIVE_HIGH>;

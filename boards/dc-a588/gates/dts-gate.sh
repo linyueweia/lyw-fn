@@ -10,8 +10,8 @@
 #     （u-boot fdt_fixup_memory 注入）、GPU = rk3588-mali-csf + arm,mali-valhall
 #     两串（与官方 T6 逐字一致；bifrost / valhall-csf 会被 panfrost / panthor 抢）、
 #     厂商媒体模块 of_match = mpp-service / rkv-decoder-v2 / rknpu 等
-#   · WiFi AP6275P **本树关闭**（pcie2x1l0 + WL_REG_ON 均 disabled；主线 brcmfmac
-#     与该芯片固件握手失败，2026-12-04 实机取证）
+#   · WiFi AP6275P 走主线 brcmfmac：pcie2x1l0 okay + WL_REG_ON 供电 +
+#     pcie@0,0/wifi@0,0（pci14e4,449d，clocks=<&hym8563> lpo 32k）
 #   · 面板灯 = GPIO4_B0 / 5V 风扇 = vcc5v0-fan(GPIO4_A5) / 12V 风扇 = pwm3(GPIO3_B2)
 #   · USB2 PHY 的 phy-supply 必须指向常开 5V 轨（不得指向已 disabled 的 vcc5v0-host）
 #   · PMIC rk806 + system-power-controller（poweroff 真断电）
@@ -72,22 +72,44 @@ else
     ok "无 fiq-debugger（官方飞牛树口径）"
 fi
 
-# ---------- ④ WiFi AP6275P：本树不启用（2026-12-04 决定，实机取证）----------
-# 主线 brcmfmac 与 BCM43752a2 的固件握手过不去（FW failed to initialize），
-# 芯片能枚举但 dongle 起不来。既然本树不用 WiFi，就把整条链路关掉。
+# ---------- ④ WiFi AP6275P：主线 brcmfmac + LPO 32k 时钟 ----------
+# 2026-12-04 曾因 "FW failed to initialize" 关闭 WiFi；真因是 DTS 漏了
+# pcie@0,0/wifi@0,0（clocks=<&hym8563> lpo），HYM8563 CLKOUT 没有消费者
+# 保持关闭，模组缺 32.768kHz LPO → 固件下载后 ARM 不启动。补上子节点=与
+# 主线 RK3588+AP6275P 板同构，飞牛官方 rootfs 自带 brcmfmac43752-pcie.*。
 PCIE_WIFI="$(node 'pcie@fe170000')"
 if [[ -n "$PCIE_WIFI" ]]; then
-    echo "$PCIE_WIFI" | grep -q 'status = "disabled"' \
-        && ok "pcie2x1l0@fe170000 disabled（WiFi 关闭：主线固件握手失败，见 README）" \
-        || fail "pcie2x1l0@fe170000 未 disabled（会枚举 43752 并每次开机刷 FW init 失败）"
+    echo "$PCIE_WIFI" | grep -q 'status = "okay"' \
+        && ok "pcie2x1l0@fe170000 okay（AP6275P 宿主）" \
+        || fail "pcie2x1l0@fe170000 未 okay（WiFi 不可用）"
+    echo "$PCIE_WIFI" | grep -q 'vpcie3v3-supply' \
+        && ok "pcie2x1l0 引用 WL_REG_ON 供电（vpcie3v3-supply）" \
+        || fail "pcie2x1l0 未接 WL_REG_ON 供电（模组可能不上电）"
+    echo "$PCIE_WIFI" | grep -q 'reset-gpios' \
+        && ok "pcie2x1l0 PERST# 复位脚在位" || fail "pcie2x1l0 缺 reset-gpios"
+    echo "$PCIE_WIFI" | grep -q 'rockchip,skip-scan-in-resume' \
+        && ok "pcie2x1l0 rockchip,skip-scan-in-resume 在位" || fail "pcie2x1l0 缺 skip-scan-in-resume"
+    WIFI_NODE="$(sed -n '/wifi@0,0 {/,/};/p' "$DTS" | head -8)"
+    if [[ -n "$WIFI_NODE" ]]; then
+        echo "$WIFI_NODE" | grep -q 'pci14e4,449d' \
+            && ok "wifi@0,0 compatible=pci14e4,449d" || fail "wifi@0,0 缺 pci14e4,449d"
+        echo "$WIFI_NODE" | grep -q 'clock-names = "lpo"' \
+            && ok "wifi@0,0 带 LPO 时钟（hym8563 32k）" || fail "wifi@0,0 缺 lpo 时钟（FW 起不来）"
+        echo "$WIFI_NODE" | grep -q 'clocks = <' \
+            && ok "wifi@0,0 clocks 引用在位" || fail "wifi@0,0 缺 clocks"
+    else
+        fail "缺 pcie@0,0/wifi@0,0 子节点（主线 brcmfmac 拿不到 LPO 时钟）"
+    fi
 else
-    ok "无 pcie@fe170000 节点（WiFi 已整体移除）"
+    fail "缺 pcie@fe170000 节点"
 fi
 WL="$(node 'wifi-wl-reg-on')"
 if [[ -n "$WL" ]]; then
-    echo "$WL" | grep -q 'status = "disabled"' \
-        && ok "WL_REG_ON(GPIO0_C4) disabled（脚已释放，不再给不用的模组供电）" \
-        || fail "wifi-wl-reg-on 未 disabled（仍给不使用的模组供电，白占 GPIO0_C4）"
+    if echo "$WL" | grep -q 'status = "disabled"'; then
+        fail "wifi-wl-reg-on disabled（模组 WL_REG_ON 不拉高，不上电）"
+    else
+        ok "WL_REG_ON(GPIO0_C4) 供电使能在位"
+    fi
 fi
 
 # ---------- ⑤ GPU / NPU / 媒体：飞牛厂商模块 of_match 口径 ----------
@@ -222,10 +244,13 @@ fi
 
 # ---------- ⑫ 规格书（DC-A588-V04）接口逐项对账 ----------
 # 每一条都写清"规格书怎么要求 → 落到哪个节点"，红一条就是板上少一个功能。
-# ① WiFi：本树不支持 —— 必须整条链路关闭（详见 ④）
-node 'pcie@fe170000' | grep -q 'status = "disabled"' \
-    && ok "WiFi 宿主 pcie2x1l0 关闭（本树不用 WiFi；要 WiFi 请刷 GG 线固件）" \
-    || fail "pcie2x1l0 被打开（本树没有可用固件，只会刷报错）"
+# ① WiFi：规格书 WiFi6+BT5.0 —— AP6275P 走主线 brcmfmac（详见 ④）
+node 'pcie@fe170000' | grep -q 'status = "okay"' \
+    && ok "WiFi 宿主 pcie2x1l0 开启（AP6275P / brcmfmac + LPO）" \
+    || fail "pcie2x1l0 未开启（板载 WiFi 消失）"
+grep -q 'pci14e4,449d' "$DTS" && grep -q 'clock-names = "lpo"' "$DTS" \
+    && ok "wifi@0,0 节点 + LPO 32k 时钟在位" \
+    || fail "缺 wifi@0,0 或 lpo 时钟（固件下载后不启动）"
 # ② 双千兆：板载 GMAC0 + PCIe 上的 RTL8111
 node 'ethernet@fe1b0000' | grep -q 'status = "okay"' \
     && ok "板载千兆 gmac0 okay" || fail "gmac0 未开（少一个网口）"
