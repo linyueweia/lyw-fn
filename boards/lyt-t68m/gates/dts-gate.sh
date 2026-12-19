@@ -91,6 +91,12 @@ ck "EEE 官方默认（eee-broken=0）" "$(grep -c 'eee-broken' "$TMP/d.dts" || 
 if grep -A3 'iommu@fde4b000' "$TMP/d.dts" | grep -q 'rk3568-iommu'; then
   echo "  OK   NPU iommu 含 rk3568-iommu 串"; else echo "  ✗    NPU iommu 缺 rk3568-iommu 串"; FAIL=1; fi
 
+echo "-- 整机网络形态（子板：双 GMAC + 双 PCIe RTL8125）"
+ck "GMAC0/GMAC1 双口启用（lan1/lan2）" "$(grep -cE 'label = "lan[12]"' "$TMP/d.dts" || true)" "2"
+ck "PCIe RTL8125 双口（lan3/lan4）" "$(grep -c 'compatible = "pci10ec,8125"' "$TMP/d.dts" || true)" "2"
+ck "RTL8125 2.5G 口 labelled lan3/lan4" "$(grep -cE 'label = "lan[34]"' "$TMP/d.dts" || true)" "2"
+ck "pcie2x1 停用（combphy2 让给 SATA2）" "$(awk '/pcie@fe260000 \{/{f=1} f&&/status =/{print; exit}' "$TMP/d.dts" | grep -c 'disabled' || true)" "1"
+
 echo "------------------------------------------------"
 if [ "$FAIL" = "0" ]; then echo "MEDIA-DTS GATE(T68M): ALL PASS"; else echo "MEDIA-DTS GATE(T68M): FAIL"; fi
 exit $FAIL

@@ -1064,6 +1064,8 @@
 	clock-names = "aclk_mst", "aclk_slv", "aclk_dbi", "pclk", "aux";
 	reset-gpios = <&gpio3 0x11 0x0>;
 	vpcie3v3-supply = <&bd_vcc3v3_minipcie_regulator>;
+	/* 子板形态：combphy2 释放给 SATA2，miniPCIe 通道不启用 */
+	status = "disabled";
 };
 
 &pcie3x1 {

@@ -13,7 +13,7 @@
 | 载荷窗口 | 32 MiB（`[17408, 17408+32MiB)`，标准 A 自建 `u-boot-rockchip.bin` 注入） |
 | 成熟度 | 标准 |
 | 特有件 | 硬件看门狗保命件（喂狗脚本 + 开机自启；内核挂死时超时硬复位自愈） |
-| 板级事实 | 双 GMAC + PCIe RTL8125 网口、RTC、SDIO WiFi、SATA、ADC MASKROM 键、2 颗 LED（`green:power` / `red:state`）、`cma=256M` |
+| 板级事实 | 双 GMAC 千兆网口（`gmac0` = `lan1` / `gmac1` = `lan2`）+ 双 PCIe RTL8125 2.5G 网口（`pcie3x1` = `lan4` / `pcie3x2` = `lan3`，子板形态）；`pcie2x1` 停用以释放 `combphy2` 给 SATA2；RTC、SDIO WiFi、SATA、ADC MASKROM 键、2 颗 LED（`green:power` / `red:state`）、`cma=256M` |
 
 ## 本板目录
 
