@@ -11,6 +11,10 @@
 #include <dt-bindings/pinctrl/rockchip.h>
 #include "rk3568.dtsi"
 
+/* 标准 B：加速器节点（GPU/NPU/RKVPU/RGA/JPEG 等）拆在 IP dtsi 里，必须显式纳入。 */
+#define DT_ENABLE_NPU 1
+#include "rk3568-ip.dtsi"
+
 / {
 	model = "NSY-G68 AX3000 Router";
 	compatible = "nsy,g68-plus", "rockchip,rk3568";
@@ -1112,3 +1116,6 @@
 	status = "okay";
 	vref-supply = <&vcc1v8_adc>;
 };
+
+/* RK809 供电绑定（引用的调节器 label 在本文件定义，故放文件末尾） */
+#include "rk3568-ip-rk809.dtsi"

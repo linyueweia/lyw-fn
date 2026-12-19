@@ -10,7 +10,9 @@
 >   `generic-<soc>_defconfig + 每板 defconfig.fragment + generic DTB`，产出 `u-boot-rockchip.bin`。
 >   与飞牛官方公开 `u-boot-rockchip-spi.bin`（同版本串口径）一致。
 > - **B. DTS 全量覆盖内核源码树**：全部板级 DTS 都是源码形态（`#include "rk3568.dtsi"` /
->   `"rk3588.dtsi"` + 只写差异），禁止 dtc 反编译 dump；由 `tools/dts-source-lint.py` 判红。
+>   `"rk3588.dtsi"` + 只写差异），禁止 dtc 反编译 dump；`tools/dts-source-lint.py` 判源码形态，
+>   `tools/dts-coverage.py` 判全量覆盖（基线节点不能丢，GPU/NPU/VPU/RGA/MPP-SRV 必须 okay，
+>   电源/LED/PWM/USB/HDMI/音频/时钟/存储/网络/温控齐全），构建期强制运行。
 > - **C. 一套流程**：新板照本文与 `docs/框架标准.md` 走，契约/构建/门禁/编排全部共享。
 
 ## 为什么合并（不是"整理仓库"，是消灭一类缺陷）
@@ -94,6 +96,7 @@ tools/                # 契约门禁、工作流生成、分片策划、编排�
   framework-lint.py   # 标准板骨架判据（六条：目录/DTB入口/说明件/事实表/内核口径/载荷标准）
   uboot-lint.py       # 标准 A：自建 U-Boot 契约/版本/零预构建件门禁
   dts-source-lint.py  # 标准 B：DTS 必须 include 内核 SoC dtsi，禁止 dump
+  dts-coverage.py     # 标准 B：全量节点/加速器/外设覆盖门禁（驱动/静态自测）
   doc-path-lint.py    # 文档点名的仓内件必须真在（整合漏搬的机器判据）
   offline-read/       # Windows 免驱离线读盘（ext4/btrfs 取证）
 templates/            # 每板工作流模板（生成物）

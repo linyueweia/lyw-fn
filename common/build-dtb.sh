@@ -112,6 +112,14 @@ else
     echo "  · 无 dtc，跳过抽检（CI 会装 device-tree-compiler）"
 fi
 
+# 标准 B 全量覆盖判据：基线节点不能丢，GPU/NPU/VPU/RGA/MPP-SRV 与电源/LED/PWM/USB/HDMI/
+# 音频/时钟/存储/网络/温控必须在位（且加速器必须 okay）—— 与内核树同树编译后立即校验
+echo
+echo "==== 4.5) DTS 全量覆盖门禁（标准 B）===="
+python3 "$ROOT/tools/dts-coverage.py" --check-dtb --board "$BOARD" \
+    --dtb "$OUT/$DTB_NAME" --kernel-dir "$KERNEL_DIR" \
+    || fail "DTS 全量覆盖门禁未通过（基线节点/加速器/外设缺失）"
+
 echo
 echo "==== 5) 板级 DTS 判据 ===="
 if [[ "$GATES" == 1 ]]; then

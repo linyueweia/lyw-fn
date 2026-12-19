@@ -14,6 +14,14 @@ DTB="${1:?用法: dts-gate.sh <dtb>}"
 
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
 dtc -I dtb -O dts "$DTB" -o "$TMP/d.dts" 2>/dev/null || { echo "✗ dtc 反编译失败"; exit 1; }
+# dtb 可能带 __symbols__（内核 CONFIG_OF_OVERLAY → dtc -@）：其中路径字符串会让下方 grep -c 重复计数
+python3 - "$TMP/d.dts" <<'PY2'
+import re, sys
+p = sys.argv[1]
+s = open(p).read()
+s = re.sub(r'\n\t__symbols__ \{.*?\n\t\};\n', '\n', s, flags=re.S)
+open(p, 'w').write(s)
+PY2
 
 FAIL=0
 ck() { if [ "$2" = "$3" ]; then echo "  OK   $1 = $2"
@@ -30,11 +38,14 @@ node_block() { local n; n=$(grep -nE "$1" "$TMP/d.dts" | head -1 | cut -d: -f1)
 echo "-- OPP 链接基线（官方=7；rkvdec/rkvenc 挂 OPP=移植残留，转码死机根因之一）"
 ck "全文件 operating-points-v2 链接数" "$(grep -c 'operating-points-v2 = <' "$TMP/d.dts" || true)" "7"
 
-echo "-- IOMMU compatible 形态（T68M 共 8 个：7 双串 + fe043e00 单串）"
+echo "-- IOMMU compatible 形态（当前树共 9 个：7 双串 + fe043e00 单串 + fdfe0800(vicap 基线单串)）"
 ck "双串 rk3568-iommu+iommu-v2" "$(grep -c 'rk3568-iommu.*rockchip,iommu-v2' "$TMP/d.dts" || true)" "7"
 # dtc ≤1.7.0 把 stringlist 输出成 "a\0b"，1.7.2 起改成 "a", "b"；
 # 无锚点子串匹配会把 7 个双串行一并算进来（→8），故用「同行含 rk3568-iommu 且不含 iommu-v2」统计
-ck "单串 rk3568-iommu（仅 fe043e00）" "$(awk '/compatible = "rockchip,rk3568-iommu"/ && !/iommu-v2/' "$TMP/d.dts" | wc -l | tr -d ' ')" "1"
+# 飞牛 6.18 树 rk356x-base.dtsi 新增 vicap_mmu@fdfe0800（基线单串，disabled）；
+# 本板自身 iommu 仍必须全部双串，只允许 fe043e00(本板 vop_mmu) 与 fdfe0800(基线 vicap) 两个单串
+ck "单串 rk3568-iommu（fe043e00 + 基线 fdfe0800）" "$(awk '/compatible = "rockchip,rk3568-iommu"/ && !/iommu-v2/' "$TMP/d.dts" | wc -l | tr -d ' ')" "2"
+ck "单串中本板 vop_mmu@fe043e00 在位" "$(grep -c 'compatible = "rockchip,rk3568-iommu"' "$TMP/d.dts" || true)" "2"
 ck "孤串 iommu-v2（内核不认=0）" "$(grep -c 'compatible = \"rockchip,iommu-v2\"' "$TMP/d.dts" || true)" "0"
 
 echo "-- rkvdec@fdf80200：官方锁频形态"

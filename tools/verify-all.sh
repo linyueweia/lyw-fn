@@ -48,6 +48,8 @@ run "换盘身份负例自测"            python3 common/reuuid-sync.py --selfte
 run "DTS 语法门负例自测"          python3 common/dts-lint.py --selftest
 run "DTS 源码形态判据自测"        python3 tools/dts-source-lint.py --selftest
 run "DTS 源码形态门禁（标准 B）"  python3 tools/dts-source-lint.py
+run "DTS 全量覆盖判据自测"        python3 tools/dts-coverage.py --selftest
+run "DTS 全量覆盖门禁（标准 B）"  python3 tools/dts-coverage.py
 run "镜像门禁负例自测"            bash common/image-gate.sh --selftest
 run "NPU 钉核判据负例自测"        python3 common/rknn-core-gate.py --selftest
 run "root 入口提权判据自测"        python3 tools/root-entry-lint.py --selftest
