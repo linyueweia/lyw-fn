@@ -19,7 +19,7 @@ GPT：p1 BOOT ext4 @LBA65536 380MiB / p2 rootfs；uboot 区 = RKNS@0x8000 + FIT@
 
 | # | 件 | 位置 | 做法 |
 |---|---|---|---|
-| 1 | u-boot 载荷 | 镜像 [17408B, 16MiB) | uboot/dc-a588-first16m.bin（r35 固件引导块） |
+| 1 | u-boot 载荷 | 镜像 [17408B, 16MiB) | uboot/defconfig.fragment（r35 固件引导块） |
 | 2 | 板级 DTB | p1 /dtb/rockchip/rk3588-dc-a588.dtb | 本仓 CI 编译产物 |
 | 3 | fnEnv.txt | p1 /fnEnv.txt | 官方键 + kernelfile + fdtfile；无 initrdfile |
 

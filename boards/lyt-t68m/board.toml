@@ -1,25 +1,15 @@
 #==========================================================================
 # LYT T68M（RK3568）官方飞牛 fnOS 板级契约
 #
-# 本板是飞牛线的**起点仓**（xck-nas）：完整展开式 DTS + 官方通用基镜像打包。
+# 标准 B：DTS 已改为源码形态（#include "rk3568.dtsi" + 只写差异）；
+# 标准 A：U-Boot 由 common/build-uboot.sh 在仓内按 RK3568 统一标准构建。
 # 配方来源：boards/lyt-t68m/docs/
-#
-# ⚠ 成熟度：legacy —— **本板方案不是标准范式**，只保留「已实机验收」的事实。
-#   标准范式以 dc-a588（原 GF 仓）为基线，差异清单见 [meta].legacy_notes 指向的文档。
-#   新板请抄 dc-a588 / ai-733，不要抄本板（尤其不要抄 4056 行完整 dump DTS）。
 #==========================================================================
 id = "lyt-t68m"
 name = "LYT T68M（RK3568）"
 soc = "rk3568"
 model_id = "lyt,t68m"
 model_name = "LYT T68M"
-
-# 成熟度：本板是起点仓，**偏离标准范式**（4056 行完整 dump DTS）。
-# board.json 的 **LED 段已于 2026-12-12 按 DTB 补齐**；风扇曲线仍待实机测温（S8）。
-# board.py 会强制要求 legacy 板给出偏离清单，免得后来者把它当模板抄。
-[meta]
-legacy = true
-legacy_notes = "docs/待对齐.md"
 
 [base]
 label = "LYT-T68M"
@@ -36,18 +26,25 @@ repo = "https://github.com/unifreq/linux-6.18.y.git"
 ref = "main"
 
 [payload]
-# 32MiB 全量前缀件（LYW 仓构建的 iStoreOS U-Boot）：
-#   U-Boot 2025.10-OpenWrt / ddr-v1.23，boot_targets 已是 mmc 优先，含 fdt_fixup_memory。
-# 弃用飞牛官方 2026.04-TRIM：RK3568 上跑不完全链路（实测 booti 后无输出）。
-# 产地：linyueweia/xck-nas @76bc4b67 —— 旧仓已于 2026-12-12 删库，2026-12-12 已搬进本仓 uboot/。
-# 装配只认仓内件（零网络），旧仓没了也照样能出固件。
-file = "uboot/lyw-istoreos-first32m.bin"
-sha256 = "603b969860be1d91bc862cfef5508ee0b8a32bdf9fc4bf174a06c6b98d27f7a5"   # [17408:] 切片
-sha256_source = "c7d0dd7b0ad590f44e23ab23d609ec300f693d9dea040f6aa3f01548ff64ceae"
-src_offset = 17408
+# 仓内自建 U-Boot（标准 A）：固化「主线 U-Boot v2026.04 + rkbin DDR/BL31 + binman」。
+# 装配时消费 common/build-uboot.sh 产物 build/uboot/lyt-t68m/u-boot-rockchip.bin；
+# 写到镜像 0x8000 后自然满足 RKNS@0x8000 / FIT@0x800000（binman 把 FIT 放在 0x7f8000）。
+build = "uboot"
 offset = 17408
 window = 33554432
 require_magic = ["RKNS@0x8000", "FIT@0x800000"]
+
+[uboot]
+# 与飞牛官方公开件同一条基线：U-Boot v2026.04 + rkbin（DDR/BL31）+ binman 产
+# u-boot-rockchip.bin（eMMC 布局；SPI 变体由同一构建顺带产出）。
+source = "https://github.com/u-boot/u-boot.git"
+tag = "v2026.04"
+rkbin = "https://github.com/rockchip-linux/rkbin.git"
+rkbin_ref = "master"
+defconfig = "generic-rk3568_defconfig"
+defconfig_fragment = "uboot/defconfig.fragment"
+dtb = "rockchip/rk3568-generic.dtb"
+uboot_fragment = "uboot/uboot.fragment"
 
 [env]
 files = ["fnEnv.txt"]

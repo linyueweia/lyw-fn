@@ -37,7 +37,7 @@
 | `modules/ota/kickpi-k1-modules-ensure.service` | 开机补编单元（`Before=kickpi-k1-modules.service`） | 镜像 | 可 |
 | `modules/firmware/SWT6621S_*`（15 个） | 实机原厂 WiFi 射频校准固件 | `build-k1-fnos.sh`（双路径注入） | 不要动 |
 | `patches/wifi-6.18-port.patch` | SWT6621S 6.18 移植补丁（12 文件 +64/-41）；也是 `wifi-src.tar.gz` 的生成依据 | `build-modules.sh`、人工重建 tar | 可 |
-| `uboot/k1-ki-first32m.bin` | 引导件（lyw-ki 仓 iStoreOS 构建件前 32MiB：U-Boot 2025.10-OpenWrt-r33609 + ddr-v1.23 + mmc 优先 + fdt_fixup_memory） | `build-k1-fnos.sh`（注入载荷区 [17408,32MiB)） | 只能整件替换并核 `uboot/SHA256SUMS` |
+| `uboot/defconfig.fragment` | 引导件（lyw-ki 仓 iStoreOS 构建件前 32MiB：U-Boot 2025.10-OpenWrt-r33609 + ddr-v1.23 + mmc 优先 + fdt_fixup_memory） | `build-k1-fnos.sh`（注入载荷区 [17408,32MiB)） | 只能整件替换并核 `uboot/SHA256SUMS` |
 | `uboot/SHA256SUMS` | 引导件摘要 | 人 / 门禁 | 跟件一起更新 |
 
 ## 四、镜像内注入件（assets/）

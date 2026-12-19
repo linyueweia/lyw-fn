@@ -29,17 +29,26 @@ repo = "https://github.com/unifreq/linux-6.18.y.git"
 ref = "main"
 
 [payload]
-# 16MiB 窗口 + 实机件载荷：由原厂 idbloader + u-boot.itb 拼成，
-# 起点 17408 = LBA34（GPT 分区项区结束），不碰母本分区表。
-# 产地：linyueweia/ai-ff @435d5bee —— 旧仓已于 2026-12-12 删库，2026-12-12 已搬进本仓 uboot/。
-# 装配只认仓内件（零网络），旧仓没了也照样能出固件。
-file = "uboot/ai733-fnos-loader.bin.gz"
-compression = "gzip"
-sha256 = "f5ef1b748d0b34af6517acf680cbf85dec2d2af144459960fcf41600af404eb2"     # 解压后喂进镜像的字节
-sha256_source = "7025d3d6b9f1011c184f66771f094ee78cacee45dd474e2cc355cd48a4051d15"  # 仓外源件
+# 仓内自建 U-Boot（标准 A）：固化「主线 U-Boot v2026.04 + rkbin DDR/BL31 + binman」。
+# 装配时消费 common/build-uboot.sh 产物 build/uboot/ai-733/u-boot-rockchip.bin；
+# 写到镜像 0x8000 后自然满足 RKNS@0x8000 / FIT@0x800000（binman 把 FIT 放在 0x7f8000）。
+build = "uboot"
 offset = 17408
 window = 16777216
 require_magic = ["RKNS@0x8000", "FIT@0x800000"]
+
+[uboot]
+# 与飞牛官方公开件同一条基线：U-Boot v2026.04 + rkbin（DDR/BL31）+ binman 产
+# u-boot-rockchip.bin（eMMC 布局；SPI 变体由同一构建顺带产出）。
+source = "https://github.com/u-boot/u-boot.git"
+tag = "v2026.04"
+rkbin = "https://github.com/rockchip-linux/rkbin.git"
+rkbin_ref = "master"
+defconfig = "generic-rk3588_defconfig"
+defconfig_fragment = "uboot/defconfig.fragment"
+dtb = "rockchip/rk3588-generic.dtb"
+# 每板 U-Boot 配置片段与说明见 uboot/（不放任何预构建二进制）
+uboot_fragment = "uboot/uboot.fragment"
 
 [env]
 # 真契约以 refs/fnos-boot/boot.scr 为准（common/bootscr-parse.py 现场解析，别信注释也别信文档）：

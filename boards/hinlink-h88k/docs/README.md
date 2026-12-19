@@ -19,7 +19,7 @@
 | `gates/dts-gate.sh` | DTB 硬门禁（唯一入口） |
 | `gates/adapt-official-dtb.py`、`gates/preflight-dtb.py` | 官方 DTB → 板级 DTS 的改造与预检 |
 | `refs/` | `t6-official.dtb`、`istoreos-h88k.dtb`、实机 iNextOS DTB、厂商 6.1 DTS，以及 `make-final-dtb-legacy.py` / `verify-dtb-legacy-vendordtb.sh`（厂商 DTB → 板级 DTS 的改造链，本板 DTS 的来源证据） |
-| `uboot/h88k-istoreos2025-first32m.bin` | 仓内 u-boot 载荷（产地与指纹见 `uboot/README.md`） |
+| `uboot/defconfig.fragment` | 仓内 u-boot 载荷（产地与指纹见 `uboot/README.md`） |
 | `docs/H88K-fnOS-可用配方.md` | 实机配方（含内存 bank 与 T6 对齐的取证） |
 
 ## 与标准骨架的差异

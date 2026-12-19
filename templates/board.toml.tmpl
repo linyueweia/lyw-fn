@@ -28,15 +28,23 @@ repo = "https://github.com/unifreq/linux-6.18.y.git"
 ref = "main"                       # 也可写 commit sha
 
 [payload]
-# 载荷必须进仓：file 指向 boards/<id>/uboot/ 下的实件，装配零网络（旧板仓删了也照样出固件）。
-# 产地（哪个旧仓、哪个 commit）写在注释里留痕，但**不许**留成 url —— 那是把产线挂在别人的仓上。
-# 32MiB 全量前缀件（头部是 GPT 区）要 src_offset = 17408 并开 trim。
-file = "uboot/<payload>.bin"
-# 产地：linyueweia/<旧仓> @<commit>（仅留痕，装配不读）
-sha256 = "REPLACE-ME"
+# 标准 A：U-Boot 不在仓里放预构建二进制，由 common/build-uboot.sh 仓内自建。
+# 写完镜像 0x8000 后 binman 布局自然满足 RKNS@0x8000 / FIT@0x800000。
+build = "uboot"
 offset = 17408                     # 只能 17408（LBA34 = 分区项区结束）
 window = 16777216                  # 16MiB 或 33554432
 require_magic = ["RKNS@0x8000", "FIT@0x800000"]
+
+[uboot]
+# 同 SoC 一套标准：rk3588 → generic-rk3588_defconfig；rk3568 → generic-rk3568_defconfig
+source = "https://github.com/u-boot/u-boot.git"
+tag = "v2026.04"
+rkbin = "https://github.com/rockchip-linux/rkbin.git"
+rkbin_ref = "master"
+defconfig = "generic-rk3588_defconfig"
+defconfig_fragment = "uboot/defconfig.fragment"
+dtb = "rockchip/rk3588-generic.dtb"
+uboot_fragment = "uboot/uboot.fragment"
 
 [env]
 files = ["fnEnv.txt"]

@@ -4,10 +4,14 @@
 > 收成**同一套契约 + 同一套装配器 + 同一套判据 + 同一套 CI**。
 > 加一块新板 = 加一个 `boards/<id>/` 目录 + 一份 `board.toml`，**不改任何脚本**。
 >
-> **范式基线 = `dc-a588`（原 GF 仓）**。它是最早把「三件套配方 + board.json 单一来源 +
-> 装配/判据分离」跑通并实机验收的仓，后来几个兄弟仓都是照它收敛的。
-> `lyt-t68m` 是**起点仓**，方案非标准（4056 行完整 dump DTS + 整链材料时代），
-> 挂了 `[meta].legacy` 标记并列出待对齐清单：**抄板请抄 `dc-a588` / `ai-733`**。
+> **统一标准（2026-12-20 起，七板一致）**：
+> - **A. U-Boot 仓内自建**：不再存放任何预构建载荷二进制。`common/build-uboot.sh`
+>   用主线 U-Boot `v2026.04` + rkbin DDR/BL31 + binman 统一构建，RK3568 / RK3588 各一套
+>   `generic-<soc>_defconfig + 每板 defconfig.fragment + generic DTB`，产出 `u-boot-rockchip.bin`。
+>   与飞牛官方公开 `u-boot-rockchip-spi.bin`（同版本串口径）一致。
+> - **B. DTS 全量覆盖内核源码树**：全部板级 DTS 都是源码形态（`#include "rk3568.dtsi"` /
+>   `"rk3588.dtsi"` + 只写差异），禁止 dtc 反编译 dump；由 `tools/dts-source-lint.py` 判红。
+> - **C. 一套流程**：新板照本文与 `docs/框架标准.md` 走，契约/构建/门禁/编排全部共享。
 
 ## 为什么合并（不是"整理仓库"，是消灭一类缺陷）
 
@@ -48,7 +52,9 @@ rootfs、内核、包源、在线更新通道**全部保持官方**。这是飞�
 | `ai-733` | RK3588 | `rk3588-ai-733.dtb` | 16MiB | 标准 | MCU 关机 hook（点关机变重启的正解）、换盘身份 |
 | `hinlink-h88k` | RK3588 | `rk3588-hlink-h88k.dtb` | 32MiB | 标准 | 官方 T6 同形态（三核聚合 + MMU 合 bank） |
 | `kickpi-k1` | RK3568B2 | `rk3568-kickpi-k1.dtb` | 32MiB | 标准 | 树外模块 maxio/WiFi/BT + OTA 自愈 |
-| `lyt-t68m` | RK3568 | `rk3568-lyt-t68m.dtb` | 32MiB | **legacy（起点仓）** | 硬件看门狗保命件；[待对齐](boards/lyt-t68m/docs/待对齐.md) |
+| `lyt-t68m` | RK3568 | `rk3568-lyt-t68m.dtb` | 32MiB | 标准（已对齐源码 DTS） | 硬件看门狗保命件 |
+| `g68-plus` | RK3568 | `rk3568-nsy-g68-plus.dtb` | 32MiB | 标准 | NVMe/PCIe 引导配置 |
+| `lubancat-4-v1` | RK3588S | `rk3588s-lubancat-4-v1.dtb` | 16MiB | 标准 | 主线 U-Boot 内存布局 |
 
 ## 目录
 
@@ -65,10 +71,11 @@ boards/<id>/
   hooks/              # 本板独有逻辑（有条件分支的才放这里，且必须被 [hooks] 声明）
   patches/            # 对源件的一次性改造（**不参与装配**，产物已落到 dts/）
   docs/               # README.md（板级索引，固定名）+ 配方与排障
-  uboot/              # README.md + SHA256SUMS + 载荷件（仓内，装配零网络）
+  uboot/              # 源码配置：defconfig.fragment / uboot.fragment / README.md / SHA256SUMS（零二进制）
 common/
   board.py            # 契约读取/校验（唯一入口）
   build-dtb.sh        # 飞牛内核树编 DTB
+  build-uboot.sh      # 标准 A：仓内自建 U-Boot（主线 v2026.04 + rkbin + binman）
   assemble.sh         # 三件替换装配主流程
   image-gate.sh       # 镜像层独立复核（不信任装配的声称）
   fetch-base.sh       # 基镜像（fnnas-base-images 产线发布件）
@@ -84,11 +91,13 @@ common/
   rknn-core-gate.py   # NPU 钉核判据：契约 core_mask 必须与 DTB 核形态一致
   lib/need-root.sh    # 需要 root 的脚本统一入口（自己 exec sudo 重启，不指望调用方记得）
 tools/                # 契约门禁、工作流生成、分片策划、编排推演、链接审计、提权入口检查
-  framework-lint.py   # 标准板骨架判据（六条：目录/DTB入口/说明件/事实表/内核口径/载荷位置）
+  framework-lint.py   # 标准板骨架判据（六条：目录/DTB入口/说明件/事实表/内核口径/载荷标准）
+  uboot-lint.py       # 标准 A：自建 U-Boot 契约/版本/零预构建件门禁
+  dts-source-lint.py  # 标准 B：DTS 必须 include 内核 SoC dtsi，禁止 dump
   doc-path-lint.py    # 文档点名的仓内件必须真在（整合漏搬的机器判据）
   offline-read/       # Windows 免驱离线读盘（ext4/btrfs 取证）
 templates/            # 每板工作流模板（生成物）
-docs/框架标准.md     # **标准骨架**：三件替换 / 七件套 / 字段表 / 门禁三层 / 加板七步
+docs/框架标准.md     # **标准骨架**：三件替换 / 七件套 / 字段表 / 门禁三层 / 统一加板流程
 docs/迁移对照.md      # 旧仓 → 本仓逐项对照（含「刻意没搬」的理由）
 docs/pitfalls/        # 统一坑库（飞牛线）
 ```
@@ -98,7 +107,8 @@ docs/pitfalls/        # 统一坑库（飞牛线）
 ```toml
 [dtb]    name / dts                    # 产物名与源；name 不许带路径（内核 Makefile 按裸名登记）
 [kernel] repo / ref                    # 必须飞牛树；ref 可写 commit
-[payload] url + sha256 (+src_offset)   # 大件不进仓，按 sha 钉死；32MiB 前缀件要 src_offset=17408
+[payload] build="uboot" + offset/window/require_magic
+[uboot]  source/tag/rkbin/defconfig/defconfig_fragment/dtb/uboot_fragment   # 仓内自建
 [env]    files / kernel_name / unset   # 底稿取镜像自带；fdtfile 由 [dtb].name 推导，契约里禁写
 [assemble] mask / must_not_mask        # 必须显式给「绝不能 mask」清单（风扇/网络）
 [[inject]] src → dst (mode)            # 板级件注入
@@ -107,41 +117,41 @@ docs/pitfalls/        # 统一坑库（飞牛线）
 [gates]  dts / image_extra
 ```
 
-`common/board.py verify` 会把「缺 sha256 / offset≠17408 / 契约里写死 fdtfile /
-缺 must_not_mask / 没有 DTS 判据」逐条判红，并有 7 个负例自测。
+`common/board.py verify` 会把「缺 [uboot] 字段 / 残留旧预构建载荷字段 / offset≠17408 /
+契约里写死 fdtfile / 缺 must_not_mask / 没有 DTS 判据」逐条判红，并有 17 个负例自测。
 
-## 标准范式（以 `dc-a588` 为基线，八条）
+## 标准范式（七板统一，九条）
 
 这九条是「什么样的适配才算合规」的判据；**每条都有机器门禁**，不是口号：
 
 | # | 标准 | 谁判 |
 |---|---|---|
-| S1 | 载荷=整段前缀件，`url + sha256` 钉死，从 `17408` 写，不碰母本 GPT | `board.py`（offset 必 17408）+ `image-gate.sh`③ |
+| S1 | U-Boot 仓内自建（主线 v2026.04 + rkbin + binman），放 `uboot/` 读 `build/uboot/<id>/`，从 `17408` 写，不碰母本 GPT | `uboot-lint.py` + `board.py` + `image-gate.sh`③ |
 | S2 | env 用 read-modify-write：底稿取镜像自带，只改 `fdtfile`/`kernelfile`；**且必须与 boot.scr 真契约一致** | `env-edit.py` + `board.py`（禁写 fdtfile/kernelfile）+ `p1-contract.sh`（反向查脚本读哪份 env） |
 | S3 | rootfs 只 mask/注入/enable/fstab，**不换内核、不换包源** | `rootfs-ops.py` + `image-gate.sh`⑤ |
 | S4 | 板级事实只在 `board.toml`；有判断的逻辑只在 `hooks/` 且被 `[hooks]` 声明 | `contract-gate.py`（共享层禁按板名分支）+ `board.py`（钩子文件必须在） |
 | S5 | DTB 判据接收 `$OUT/<dtb>`，不读仓内 `dist/`；同 SoC 有参照件就走 `[gates].parity` | `build-dtb.sh` + `board.py` |
-| S6 | 板级 DTS 是**精简 DTS**（`#include` 内核 dtsi + 只写差异），不是厂商 dump 平铺 | `[gates].parity` + 各板媒体判据 |
+| S6 | 板级 DTS 是**源码形态**（`#include` 内核 SoC dtsi + 只写差异），禁止 dump 平铺 | `dts-source-lint.py` + `[gates].parity` + 各板媒体判据 |
 | S7 | 仓位不留整链材料（`idbloader`/`u-boot.itb`/`extlinux.conf`） | `common/repo-static.sh` |
 | S8 | `board.json` 单一来源 + 判据（`model`/`led`/`fan`/`npu`） | `board-json-check.py` |
 | S9 | NPU 钉核只有一份实现，板级差异只是 `[rknn].core_mask`，且必须与 DTB 核形态一致 | `rknn-core-gate.py` + `fix-rknn-core.sh` |
 
-**偏离必须显式**：`[meta].legacy = true` + `[meta].legacy_notes` 指向偏离清单，
-否则 `board.py verify` 直接判红（当前唯一 legacy 板：`lyt-t68m`）。
+**当前七板全部为标准板**：不再有 legacy 例外；如确有临时偏离必须挂 `legacy` + 清单，否则判红。
 
-## 加一块新板（照骨架填，七步）
+## 加一块新板（统一流程，源码 DTS + 仓内自建 U-Boot）
 
 **完整步骤与字段表见 [`docs/框架标准.md`](docs/框架标准.md) §4**。骨架固定七件套：
 
 ```bash
-cp -r boards/dc-a588 boards/new-board && rm -rf boards/new-board/{dts,assets,refs,gates,docs,uboot}/*
 mkdir -p boards/new-board/{dts,assets,refs,gates,uboot,docs}
-cp templates/board.toml.tmpl boards/new-board/board.toml    # 填事实表
-# 1) DTS  2) 载荷(uboot/+SHA256SUMS)  3) 基镜像与固件名  4) env  5) gates/dts-gate.sh
-# 6) docs/README.md  7) 跑下面四条判据
+cp templates/board.toml.tmpl boards/new-board/board.toml    # 填事实表（含 [uboot]）
+cp boards/lyt-t68m/uboot/{defconfig.fragment,uboot.fragment} boards/new-board/uboot/  # 改板级配置
+# 1) dts/<soc>-<id>.dts：#include "rk3568.dtsi" / "rk3588.dtsi" + 只写差异
+# 2) uboot/：defconfig.fragment + uboot.fragment + README.md + SHA256SUMS（零二进制）
+# 3) 基镜像与固件名  4) env  5) gates/dts-gate.sh  6) docs/README.md
 python3 common/board.py verify new-board
-python3 tools/framework-lint.py        # 骨架六项一致
-python3 tools/doc-path-lint.py         # 文档点名件在位
+python3 tools/uboot-lint.py --update && python3 tools/uboot-lint.py
+python3 tools/dts-source-lint.py
 python3 tools/genboard.py new-board    # 生成工作流（不要手写）
 bash tools/verify-all.sh
 ```
@@ -153,8 +163,8 @@ bash tools/verify-all.sh
 
 | 入口 | 触发 | 干什么 |
 |---|---|---|
-| `飞牛 · 全部板子（按改动分片）` | push / 每周定时 / 手动多选 | gate → 按改动分片的 DTB 矩阵 → （仅手动）镜像矩阵 |
-| `飞牛 · <板名>` ×5 | 仅手动，板写死 | gate → DTB → 镜像 + 镜像自证 |
+| `飞牛 · 全部板子（按改动分片）` | push / 每周定时 / 手动多选 | gate → 按改动分片的 DTB 矩阵 + U-Boot 矩阵 → （仅手动）镜像矩阵 |
+| `飞牛 · <板名>` ×7 | 仅手动，板写死 | gate → DTB + U-Boot → 镜像 + 镜像自证 |
 
 - **push 只跑改动涉及的板**；改 `common/`/`tools/`/`templates/`/`.github/` 才全量；
 - **`gate` 的 checkout 固定 `fetch-depth: 0`** —— 分片靠 `git diff`，浅克隆会让它静默变成 0 板；
@@ -179,6 +189,7 @@ bash tools/verify-all.sh
 ```bash
 bash tools/verify-all.sh            # 离线全绿（不需要 root、不需要内核树）
 bash common/build-dtb.sh ai-733     # 需要网络 + dtc（Linux）
+bash common/build-uboot.sh ai-733    # 需要网络 + aarch64 交叉编译器（Linux）
 bash common/assemble.sh ai-733      # 需要 root（losetup/mount）
 bash common/image-gate.sh ai-733 out/ai-733/<img>
 ```

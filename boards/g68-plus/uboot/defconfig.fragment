@@ -1,0 +1,9 @@
+# 叠加在 generic-rk3568_defconfig 之上：U-Boot 只负责「找到 p1 的 boot.scr 并把内核/DTB 交给它」。
+# 外设（网卡/风扇/灯/NPU/显示）一律由飞牛内核树里的板级 DTB 管，U-Boot 不重复配置。
+# 两个 SoC 共用一份标准（RK3568 / RK3588 各一），板级差异只允许写在这个 fragment 里。
+# RK3568 + NVMe：U-Boot 需要 PCIe/NVMe 才能从 boot_targets 的 nvme 起步。
+CONFIG_PCI=y
+CONFIG_PCIE_ROCKCHIP_DW_HOST=y
+CONFIG_NVME_PCI=y
+CONFIG_CMD_NVME=y
+CONFIG_PHY_ROCKCHIP_SNPS_PCIE3=y

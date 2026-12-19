@@ -1,12 +1,15 @@
-# uboot/ — K1（RK3568B2）u-boot 前 32MiB 全量前缀件
+# uboot/ — kickpi-k1（RK3568）U-Boot 源码配置
 
-## k1-ki-first32m.bin
+本目录**不再放任何预构建 U-Boot 二进制**。U-Boot 由 `common/build-uboot.sh kickpi-k1` 在本仓
+用统一标准构建（RK3568 / RK3588 各一套）：
 
-产地：`linyueweia/lyw-kf` @`7123a384ecc2983bc89c6eaafdd37d631510def3` 的
-`uboot/k1-ki-first32m.bin`（2026-12-12 搬进本仓；旧仓已于 2026-12-12 删库）。
+- 基线：主线 U-Boot `v2026.04`（与飞牛官方公开 `u-boot-rockchip-spi.bin` 同版本串口径）
+- 底层：rkbin DDR TPL + BL31（`rk3568_ddr_1560MHz_v1.26.bin` /
+  `rk3568_bl31_v1.46.elf`）
+- 配置：`generic-rk3568_defconfig` + 本目录 `defconfig.fragment`
+- 设备树：rockchip/rk3568-generic.dtb（generic；主线树内没有本板专用 U-Boot DTB 时的官方做法）
+- 产物：`u-boot-rockchip.bin`（eMMC，FIT@0x7f8000；注入镜像 0x8000 后 = RKNS@0x8000 / FIT@0x800000）
+  以及 `u-boot-rockchip-spi.bin`（SPI 变体，FIT@0x60000，供参考/SPI 启动）
 
-- **全量前缀件**：文件头是原盘 GPT 区，有效载荷是 `[17408:]` 切片
-- 整份 sha256 = `cca4477c…`（契约 `[payload].sha256_source`）
-- `[17408:]` 切片 sha256 = `dec3a9c0…`（契约 `[payload].sha256` + `src_offset = 17408`）
-- 注入目标：官方 fnOS 基镜像 `[17408, 17408+32MiB)`
-- 能力核对（字符串在位）：`RKNS@0x8000`、`FIT@0x800000`
+`uboot/SHA256SUMS` 记录本目录源码配置件的自校验（由 `tools/uboot-lint.py --update` 生成）；
+构建产物指纹由 CI artifact / `image-manifest.json` 记录，不进仓。

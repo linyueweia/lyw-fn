@@ -24,7 +24,7 @@
 | `gates/dts-gate.sh` | DTB 门禁（媒体层防回归：转码死机事故） |
 | `patches/fix-npu-sdk-once.py` | 一次性改 DTS 源的生成器（产物已落在 `dts/`，留作可复现） |
 | `refs/` | 本板 DTB 产物 + 官方 R5S 参照件 |
-| `uboot/lyw-istoreos-first32m.bin` | 仓内 u-boot 载荷（U-Boot 2025.10-OpenWrt / ddr-v1.23，产地见 `uboot/README.md`） |
+| `uboot/defconfig.fragment` | 仓内 u-boot 载荷（U-Boot 2025.10-OpenWrt / ddr-v1.23，产地见 `uboot/README.md`） |
 | `docs/README-xck.md` | 起点仓的原始说明（历史记录） |
 | `docs/待对齐.md` | **偏离清单**：还有哪几项没对齐标准范式 |
 

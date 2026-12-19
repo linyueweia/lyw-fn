@@ -23,7 +23,7 @@
 | `gates/bootchain.sh` | **镜像侧六环引导链**（契约 `[gates].image_extra`，由 `common/image-gate.sh` ⑥ 调用） |
 | `gates/fit-resign.py`、`gates/patch-uboot-boot-targets.py`、`gates/dtb-soc-consistency.py` | FIT 重签 / boot_targets 补丁 / SoC 一致性 |
 | `refs/` | 本板 DTB 产物 + 官方 R5S 参照件 |
-| `uboot/k1-ki-first32m.bin` | 仓内 u-boot 载荷（产地与指纹见 `uboot/README.md`） |
+| `uboot/defconfig.fragment` | 仓内 u-boot 载荷（产地与指纹见 `uboot/README.md`） |
 | `docs/` | `PORTING.md`（移植指南）、`REPO-MAP.md`（文件导览）、`TROUBLESHOOTING.md`（故障复盘）、`OTA-验收单.md` |
 
 ## 与标准骨架的差异

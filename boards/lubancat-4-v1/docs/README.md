@@ -99,7 +99,7 @@ dts/rk3588s-lubancat-4-v1.dts       板级设备树（树打底 + 板级差异 +
 dts/fnos-display.dtsi 显示/加速层（VOP + VOP IOMMU + HDMI0 + hdmi-connector + i2s5_8ch）
 assets/board.json     飞牛用户态板级配置（LED/风扇/NPU）
 gates/dts-gate.sh     DTB 硬门禁（唯一入口）
-uboot/lubancat4-first16m.bin        16MiB 载荷（构造+验证链见 uboot/README.md）
+uboot/defconfig.fragment        16MiB 载荷（构造+验证链见 uboot/README.md）
 uboot/SHA256SUMS
 refs/                 官方真值件（dtb×2 + factory dts + boot.scr）
 refs/SHA256SUMS / README.md         四方考证与事实提取结论

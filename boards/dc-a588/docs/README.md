@@ -23,7 +23,7 @@
 | `gates/dts-gate.sh` | DTB 硬门禁（唯一入口） |
 | `gates/board-parity-check.py`、`gates/console-rootfs-gate.py` | 板级追加判据 |
 | `refs/` | 官方 fnOS DTB 参照件 + `vendor-baseline/`（厂商 6.1 留档） |
-| `uboot/dc-a588-first16m.bin` | 仓内 u-boot 载荷（产地与指纹见 `uboot/README.md`） |
+| `uboot/defconfig.fragment` | 仓内 u-boot 载荷（产地与指纹见 `uboot/README.md`） |
 | `docs/DC-A588-fnOS-配方.md` | 实机配方（三段替换的取证与命令） |
 
 ## 与标准骨架的差异

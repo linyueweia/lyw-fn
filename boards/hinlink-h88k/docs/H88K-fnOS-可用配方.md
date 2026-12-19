@@ -16,7 +16,7 @@ NVMe LITEON 119G，双 RTL8125B 2.5G（0003:31 / 0004:41）+ GMAC 千兆，四�
 
 | # | 件 | 位置 | 做法 |
 |---|---|---|---|
-| 1 | u-boot 载荷 | eMMC `[17408, 32MiB)` | 写本板能跑的 u-boot（本仓 `uboot/h88k-istoreos2025-first32m.bin`，`U-Boot 2025.10-OpenWrt`，`bootcmd=bootflow scan -lb`） |
+| 1 | u-boot 载荷 | eMMC `[17408, 32MiB)` | 写本板能跑的 u-boot（本仓 `uboot/defconfig.fragment`，`U-Boot 2025.10-OpenWrt`，`bootcmd=bootflow scan -lb`） |
 | 2 | 板级 DTB | p1 `/dtb/rockchip/rk3588-hlink-h88k.dtb` | 本仓 CI 产物（飞牛内核树编出，含 `/memory`） |
 | 3 | `fnEnv.txt` | p1 `/fnEnv.txt` | 官方键 + H88K 的 `fdtfile`（见下） |
 
@@ -161,7 +161,7 @@ NVMe LITEON 119G，双 RTL8125B 2.5G（0003:31 / 0004:41）+ GMAC 千兆，四�
 
 | # | 件 | 位置 | 做法 |
 |---|---|---|---|
-| 1 | u-boot 载荷 | eMMC `[17408, 32MiB)` | 写本板能跑的 u-boot（本仓 `uboot/h88k-istoreos2025-first32m.bin`，`U-Boot 2025.10-OpenWrt`，`bootcmd=bootflow scan -lb`） |
+| 1 | u-boot 载荷 | eMMC `[17408, 32MiB)` | 写本板能跑的 u-boot（本仓 `uboot/defconfig.fragment`，`U-Boot 2025.10-OpenWrt`，`bootcmd=bootflow scan -lb`） |
 | 2 | 板级 DTB | p1 `/dtb/rockchip/rk3588-hlink-h88k.dtb` | 本仓 CI 产物（飞牛内核树编出，含 `/memory`） |
 | 3 | `fnEnv.txt` | p1 `/fnEnv.txt` | 官方键 + H88K 的 `fdtfile`（见下） |
 

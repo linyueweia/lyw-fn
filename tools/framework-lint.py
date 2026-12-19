@@ -21,9 +21,9 @@
   ⑤ 内核口径：`[kernel].repo` 必须是飞牛树 unifreq/linux-6.18.y
      （与 iNextOS 的 linux-rk35xx-vendor 6.1 分属两条线，同一块板的 iommu compatible
       在两棵树里都不叫同一个名字 —— 互抄必翻车）
-  ⑥ 载荷位置：`[payload].file` 必须在 `uboot/` 下，且 `sha256_source` 必须给
-     （源件指纹是"件被换过"这条判据的唯一依据；没有 src_offset 时它就等于 sha256，
-     也要写出来 —— 沉默不是口径一致）
+  ⑥ 载荷标准：`[payload].build` 必须是 `uboot`（仓内自建，不放预构建二进制），
+     `[uboot]` 锁定主线 U-Boot tag / rkbin / 每 SoC 基础 defconfig / 配置片段；
+     `boards/<id>/uboot/` 里只允许配置与说明，禁止 >1MiB 的 .bin/.img/.itb
 
 明确**不判**的东西（否则就是拿判据替代思考）：
   · 板内静态判据的内容、hooks 里写什么 —— 那是板级自由，判据只管"槽位在不在"
@@ -52,8 +52,9 @@ REQ_KEYS = (
     "id", "name", "soc", "model_id", "model_name",
     "kernel.repo", "kernel.ref",
     "dtb.name", "dtb.dts",
-    "payload.file", "payload.sha256", "payload.sha256_source",
-    "payload.offset", "payload.window", "payload.require_magic",
+    "payload.build", "payload.offset", "payload.window", "payload.require_magic",
+    "uboot.source", "uboot.tag", "uboot.rkbin", "uboot.rkbin_ref",
+    "uboot.defconfig", "uboot.defconfig_fragment", "uboot.dtb", "uboot.uboot_fragment",
     "base.repo", "base.tag", "base.asset", "base.label",
     "env.files", "env.set.soc", "env.set.extraargs", "env.unset",
     "assemble.mask", "assemble.must_not_mask",
@@ -110,10 +111,22 @@ def check_board(bid, root=ROOT, boards_dir=None):
         errs.append("[%s] [kernel].repo=%r 不是飞牛树 %s —— 飞牛线与 iNextOS 线不共享内核"
                     % (bid, kre, FN_KERNEL))
 
-    # ⑥ 载荷位置
-    pf = dig(c, "payload.file") or ""
-    if pf and not pf.startswith("uboot/"):
-        errs.append("[%s] [payload].file=%r 必须在 uboot/ 下（五板同一位置）" % (bid, pf))
+    # ⑥ 载荷标准 A：仓内自建 U-Boot，禁止预构建二进制
+    if dig(c, "payload.build") != "uboot":
+        errs.append("[%s] [payload].build=%r —— 标准 A 只接受 \"uboot\"（仓内自建，禁止预构建载荷）"
+                    % (bid, dig(c, "payload.build")))
+    if dig(c, "payload.file") or dig(c, "payload.url"):
+        errs.append("[%s] [payload] 仍有 file/url —— 预构建载荷已废除，改用 build=\"uboot\"" % bid)
+    for k in ("defconfig_fragment", "uboot_fragment"):
+        f = dig(c, "uboot." + k) or ""
+        if f and not f.startswith("uboot/"):
+            errs.append("[%s] [uboot].%s=%r 必须在 uboot/ 下" % (bid, k, f))
+    ubd = os.path.join(bd, "uboot")
+    if os.path.isdir(ubd):
+        for fn in os.listdir(ubd):
+            fp = os.path.join(ubd, fn)
+            if os.path.isfile(fp) and os.path.getsize(fp) > 1024 * 1024 and fn.endswith((".bin", ".img", ".itb", ".gz")):
+                errs.append("[%s] uboot/%s 是预构建大件 —— 标准 A 要求仓内构建，只留配置/说明" % (bid, fn))
 
     # 名字自洽：dtb.name 的基名 == dts 文件名基名（两块真理源必须同名，否则编出来的
     # DTB 名与 env 的 fdtfile 对不上，而 p1 里两个文件都存在 —— 起不来时才看得出来）
@@ -192,7 +205,8 @@ def matrix(root=ROOT):
                 for r in ("docs/README.md", "uboot/README.md", "uboot/SHA256SUMS")),
             all(dig(c, k) not in (None, "", []) for k in REQ_KEYS),
             FN_KERNEL in (dig(c, "kernel.repo") or ""),
-            (dig(c, "payload.file") or "").startswith("uboot/") and bool(dig(c, "payload.sha256_source")),
+            dig(c, "payload.build") == "uboot" and not dig(c, "payload.file")
+            and bool(dig(c, "uboot.defconfig_fragment")),
         ]
         rows.append((b, bool((c.get("meta") or {}).get("legacy")), ok))
     w = max(len(r[0]) for r in rows) if rows else 4
@@ -235,12 +249,20 @@ name = "rk3588-t.dtb"
 dts = "dts/rk3588-t.dts"
 
 [payload]
-file = "uboot/p.bin"
-sha256 = "00"
-sha256_source = "00"
+build = "uboot"
 offset = 17408
 window = 16777216
-require_magic = ["RKNS@0x8000"]
+require_magic = ["RKNS@0x8000", "FIT@0x800000"]
+
+[uboot]
+source = "https://github.com/u-boot/u-boot.git"
+tag = "v2026.04"
+rkbin = "https://github.com/rockchip-linux/rkbin.git"
+rkbin_ref = "master"
+defconfig = "generic-rk3588_defconfig"
+defconfig_fragment = "uboot/defconfig.fragment"
+dtb = "rockchip/rk3588-generic.dtb"
+uboot_fragment = "uboot/uboot.fragment"
 
 [base]
 repo = "linyueweia/fnnas-base-images"
@@ -270,7 +292,8 @@ dts = ["gates/dts-gate.sh"]
         for d in dirs:
             os.makedirs(os.path.join(bd, d), exist_ok=True)
         for rel in (files if files is not None else
-                    ("gates/dts-gate.sh", "docs/README.md", "uboot/README.md", "uboot/SHA256SUMS")):
+                    ("gates/dts-gate.sh", "docs/README.md", "uboot/README.md", "uboot/SHA256SUMS",
+                     "uboot/defconfig.fragment", "uboot/uboot.fragment")):
             p = os.path.join(bd, rel)
             os.makedirs(os.path.dirname(p), exist_ok=True)
             io.open(p, "w", encoding="utf-8").write("")
@@ -304,9 +327,12 @@ dts = ["gates/dts-gate.sh"]
         bad("badker", lambda s: s.replace("unifreq/linux-6.18.y", "linux-rk35xx-vendor"),
             "不是飞牛树")
         bad("nodtbname", lambda s: s.replace('name = "rk3588-t.dtb"\n', ""), "契约缺字段 [dtb.name]")
-        bad("badpayload", lambda s: s.replace('file = "uboot/p.bin"', 'file = "assets/p.bin"'),
-            "必须在 uboot/ 下")
-        bad("nosrc", lambda s: s.replace('sha256_source = "00"\n', ""), "契约缺字段 [payload.sha256_source]")
+        bad("badpayload", lambda s: s.replace('build = "uboot"', 'build = "prebuilt"'),
+            "[payload].build")
+        bad("nosrc", lambda s: s.replace('defconfig = "generic-rk3588_defconfig"\n', ""),
+            "契约缺字段 [uboot.defconfig]")
+        bad("oldbin", lambda s: s.replace('build = "uboot"', 'file = "uboot/p.bin"'),
+            "预构建")
         bad("mismatch", lambda s: s.replace('dts = "dts/rk3588-t.dts"', 'dts = "dts/other.dts"'),
             "基名不一致")
 
@@ -368,7 +394,7 @@ def main(argv):
     if hard:
         print("\n%d 处偏离标准骨架 —— 新板照抄时会不知道该抄哪个板" % len(hard), file=sys.stderr)
         return 1
-    print("\n✅ 五板骨架一致（目录 / DTB 入口 / 说明件 / 事实表字段 / 内核口径 / 载荷位置）")
+    print("\n✅ 七板骨架一致（目录 / DTB 入口 / 说明件 / 事实表字段 / 内核口径 / 载荷标准 A）")
     return 0
 
 

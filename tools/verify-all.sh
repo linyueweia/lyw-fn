@@ -23,7 +23,9 @@ run "契约 schema 负例自测"        python3 common/board.py selftest
 run "契约（全部板）"              python3 common/board.py verify-all
 # 框架判据：五块板必须是同一副骨架 —— 这个仓的目的不是"合到一起"，而是"固化成骨架"
 run "标准板骨架判据自测"          python3 tools/framework-lint.py --selftest
-run "标准板骨架（五板一致）"      python3 tools/framework-lint.py
+run "标准板骨架（七板一致）"      python3 tools/framework-lint.py
+run "自建 U-Boot 配置判据自测"    python3 tools/uboot-lint.py --selftest
+run "自建 U-Boot 配置门禁"        python3 tools/uboot-lint.py
 run "生成物一致性"                python3 tools/genboard.py --check
 run "全仓契约门禁"                python3 tools/contract-gate.py
 run "契约门禁负例自测"            python3 tools/contract-gate.py --selftest
@@ -44,6 +46,8 @@ run "rootfs 操作负例自测"         python3 common/rootfs-ops.py --selftest
 run "GPT 修补负例自测"            python3 common/gpt-fix.py --selftest
 run "换盘身份负例自测"            python3 common/reuuid-sync.py --selftest
 run "DTS 语法门负例自测"          python3 common/dts-lint.py --selftest
+run "DTS 源码形态判据自测"        python3 tools/dts-source-lint.py --selftest
+run "DTS 源码形态门禁（标准 B）"  python3 tools/dts-source-lint.py
 run "镜像门禁负例自测"            bash common/image-gate.sh --selftest
 run "NPU 钉核判据负例自测"        python3 common/rknn-core-gate.py --selftest
 run "root 入口提权判据自测"        python3 tools/root-entry-lint.py --selftest

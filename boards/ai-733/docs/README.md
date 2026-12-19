@@ -20,7 +20,7 @@
 | `gates/hardware-truth-gate.py` | 双真值判据（armbian 提取件 + 已能启动的第三方 fnOS 树） |
 | `gates/uboot-payload-gate.py` | 载荷形态判据（魔数 / 窗口） |
 | `refs/` | 三份 DTS/DTB 参照（armbian / fnOS 硬件真值 / vendor）+ `fnos-boot/` 引导真件 |
-| `uboot/ai733-fnos-loader.bin.gz` | 仓内 u-boot 载荷（idbloader + FIT，产地与指纹见 `uboot/README.md`） |
+| `uboot/defconfig.fragment` | 仓内 u-boot 载荷（idbloader + FIT，产地与指纹见 `uboot/README.md`） |
 | `docs/AI733-fnOS-配方.md` | 实机配方 |
 
 ## 与标准骨架的差异

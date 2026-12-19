@@ -31,13 +31,13 @@
 | 内存 | LPDDR4 **1560 MHz**（freq_0=0x618） | 实机 |
 | 启动介质 | TF=`mmcblk1` 启动；eMMC=`mmcblk0` | 实机 |
 | 双网口 | `end0`=fe2a0000.gmac0、`end1`=fe010000.gmac1，PHY **Maxio MAE0621A**（phy_id 0x7b744411，RGMII） | 实机+三方对照 |
-| u-boot | `uboot/k1-ki-first32m.bin` = **lyw-ki 仓构建的 K1 iStoreOS 引导件**（U-Boot 2025.10-OpenWrt-r33609，**DDR v1.23-03ea844c5d** = 本板 eMMC 原厂同版本；`boot_targets` 本就 mmc 优先；含 `fdt_fixup_memory`），注入载荷区 [17408,32MiB) | 2026-10-26/27 三仓统一 |
+| u-boot | `uboot/defconfig.fragment` = **lyw-ki 仓构建的 K1 iStoreOS 引导件**（U-Boot 2025.10-OpenWrt-r33609，**DDR v1.23-03ea844c5d** = 本板 eMMC 原厂同版本；`boot_targets` 本就 mmc 优先；含 `fdt_fixup_memory`），注入载荷区 [17408,32MiB) | 2026-10-26/27 三仓统一 |
 | 基镜像 | `linyueweia/fnnas-base-images` latest（当前 v1.1.0）；分区 BOOT(ext4, 65536s 起) + rootfs(btrfs)；内核从基镜像取（v1.1.0 = `6.18.18.c1145-trim`；社区包 `6.18.18-trim` 后缀不同=vermagic 不同） | CI 实测 |
 | WiFi/BT | seekwave SWT6621S（SDIO）；驱动**飞牛内核不带**，四件（maxio + WiFi/BT 三件）由本仓源码随镜像下发 + OTA 自愈重编 | 2026-10-27 实机 |
 | NPU | rknpu，`/dev/dri/card1`（root:video 660），推理须 root（fnOS ai_manager 本为 root） | |
 
 **三条基线决策（有实测背书，勿翻案）**：
-- **u-boot 用「自建 iStoreOS 仓构建的引导件」**：`uboot/k1-ki-first32m.bin`（lyw-ki 仓 iStoreOS
+- **u-boot 用「自建 iStoreOS 仓构建的引导件」**：`uboot/defconfig.fragment`（lyw-ki 仓 iStoreOS
   构建件前 32MiB）。自己编的 radxa 2023.10 那对在 SPL 阶段就断（电源灯亮、系统灯不亮），
   飞牛官方 2026.04-TRIM 也跑不完全链路；iStoreOS 件是**实机验证过**的那份（ddr-v1.23 + mmc 优先）。
 - **对照只认官方件**：Armbian 是"没成功的系统"，当权威会带偏；同 SoC 媒体簇只认官方 R5S 固件那句 DTB。
@@ -187,7 +187,7 @@
 
 ## 5. 镜像装配要点（build-k1-fnos.sh）
 
-- 入参：`BASE=基镜像 DTB=dist/….dtb UBOOT=uboot/k1-ki-first32m.bin MODULES_DIR=built-modules`
+- 入参：`BASE=基镜像 DTB=dist/….dtb UBOOT=uboot/defconfig.fragment MODULES_DIR=built-modules`
   （UBOOT 不传则保留基镜像自带前导区，v1.0.0 回滚场景）。
 - 安全闸：BASE 禁止 `/dev/*`（防把设备节点当镜像写）；umount 加固（sync+重试+惰性卸载）。
 - 引导硬门禁：`fnEnv` 的 `kernelfile` 必须存在/`>5MB`/是 arm64 Image 或 gzip（不存在自动纠正，

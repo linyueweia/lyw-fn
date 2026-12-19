@@ -25,11 +25,12 @@ ORIG_ARGS=("$@")
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BOARD=""
-BASE_ARG=""; DTB_ARG=""; OUT_DIR=""; PACKAGE=1
+BASE_ARG=""; DTB_ARG=""; OUT_DIR=""; PAYLOAD_ARG=""; PACKAGE=1
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --base) BASE_ARG="$2"; shift 2 ;;
         --dtb) DTB_ARG="$2"; shift 2 ;;
+        --payload) PAYLOAD_ARG="$2"; shift 2 ;;
         --out) OUT_DIR="$2"; shift 2 ;;
         --no-package) PACKAGE=0; shift ;;
         -*) echo "未知参数 $1" >&2; exit 2 ;;
@@ -60,6 +61,7 @@ SOC="$(bget soc)"
 MODEL_NAME="$(bget name)"
 DTB_NAME="$(bget dtb.name)"
 ENV_FILES="$(blist env.files | paste -sd, -)"; [[ -n "$ENV_FILES" ]] || ENV_FILES="fnEnv.txt"
+PAYLOAD_BUILD="$(bget payload.build)"
 PAYLOAD_URL="$(bget payload.url)"
 PAYLOAD_SHA="$(bget payload.sha256)"
 PAYLOAD_FILE="$(bget payload.file)"
@@ -87,10 +89,14 @@ if truthy "$INHERIT"; then
     ok "本板沿用基镜像自带引导件（契约 payload.inherit_base）"
 else
     PAYLOAD="$OUT_DIR/.payload.bin"
-    # file 与 url 的区别：file = 仓内件（零网络、删旧仓不影响）；url = 仓外 pin。
-    # 2026-12-12：契约给了 file 但件不在位时，**不许**静默回落到 url ——
-    # 那等于「仓内件是否真被用上」这条判据可以跳过（跳过≠通过）。
-    if [[ -n "$PAYLOAD_FILE" ]]; then
+    if [[ "$PAYLOAD_BUILD" == "uboot" ]]; then
+        SRC="${PAYLOAD_ARG:-$ROOT/build/uboot/$BOARD/u-boot-rockchip.bin}"
+        [[ -f "$SRC" ]] || fail "自建 U-Boot 产物不在位：$SRC（先跑 bash common/build-uboot.sh $BOARD，或 CI uboot job）"
+        cp -f "$SRC" "$PAYLOAD"
+        GOT="$(sha256sum "$PAYLOAD" | awk '{print $1}')"
+        PAYLOAD_SHA="$GOT"
+        ok "载荷 = 仓内自建 U-Boot（$(basename "$SRC"), $(stat -c%s "$PAYLOAD") B, sha256 ${GOT:0:16}…）"
+    elif [[ -n "$PAYLOAD_FILE" ]]; then
         SRC="$BD/$PAYLOAD_FILE"
         [[ -f "$SRC" ]] || fail "契约 [payload].file=$PAYLOAD_FILE 不在位（期望 $SRC）—— 仓内件必须随仓走"
     elif [[ -n "$PAYLOAD_URL" ]]; then
@@ -102,6 +108,9 @@ else
     else
         fail "契约既没给 payload.file 也没给 payload.url"
     fi
+    if [[ "$PAYLOAD_BUILD" == "uboot" ]]; then
+        GOT="$(sha256sum "$PAYLOAD" | awk '{print $1}')"
+    else
     WANT_SRC="$(bget payload.sha256_source)"
     if [[ -n "$WANT_SRC" && "$(sha256sum "$SRC" | awk '{print $1}')" != "$WANT_SRC" ]]; then
         fail "载荷源件 sha256 不符（源被换过）"
@@ -128,6 +137,7 @@ else
         if [[ -n "$PAYLOAD_SHA" && "$GOT" != "$PAYLOAD_SHA" ]]; then
             fail "载荷 sha256 不符：期望 $PAYLOAD_SHA 实得 $GOT"
         fi
+    fi
     fi
     ok "载荷就位（$(stat -c%s "$PAYLOAD") B, sha256 ${GOT:0:16}…）"
 fi

@@ -89,9 +89,46 @@ jobs:
           path: out/dc-a588/*.dtb
           if-no-files-found: error
 
+
+  # ── ②b U-Boot 矩阵（标准 A：仓内自建，RK3568 / RK3588 各一套）─────────
+  uboot:
+    name: U-Boot 构建 · dc-a588
+    needs: gate
+    if: "!cancelled() && inputs.task != 'check' && inputs.task != 'dtb'"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 U-Boot 构建依赖
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq device-tree-compiler gcc-aarch64-linux-gnu \
+            bison flex python3-dev python3-setuptools swig libssl-dev libgnutls28-dev uuid-dev
+
+      - name: 缓存 U-Boot 源码与 rkbin
+        uses: actions/cache@v4
+        with:
+          path: |
+            .uboot-src
+            .rkbin
+          key: fnos-uboot-v2026.04
+
+      - name: 构建 U-Boot（主线 v2026.04 + rkbin + binman）
+        run: bash common/build-uboot.sh dc-a588
+
+      - name: 上传 U-Boot 载荷
+        uses: actions/upload-artifact@v4
+        with:
+          name: uboot-dc-a588
+          path: |
+            build/uboot/dc-a588/u-boot-rockchip.bin
+            build/uboot/dc-a588/payload.json
+          if-no-files-found: error
+
   build:
     name: 镜像构建（dc-a588）
-    needs: [gate, dtb]
+    needs: [gate, dtb, uboot]
     if: "!cancelled() && inputs.task != 'check' && inputs.task != 'dtb'"
     runs-on: ubuntu-24.04
     timeout-minutes: 150
@@ -109,13 +146,20 @@ jobs:
           name: dtb-dc-a588
           path: out/dc-a588
 
+      - name: 下载 U-Boot 载荷
+        uses: actions/download-artifact@v4
+        with:
+          name: uboot-dc-a588
+          path: build/uboot/dc-a588
+
       - name: 取基镜像 + 装配
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           bash common/fetch-base.sh --out "out/dc-a588/.base.img" --tag "${{ inputs.base_tag }}"
-          bash common/assemble.sh dc-a588 --base "out/dc-a588/.base.img"
+          bash common/assemble.sh dc-a588 --base "out/dc-a588/.base.img" \
+            --payload "build/uboot/dc-a588/u-boot-rockchip.bin"
 
       - name: 镜像自证
         run: |

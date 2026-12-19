@@ -23,17 +23,25 @@ repo = "https://github.com/unifreq/linux-6.18.y.git"
 ref = "main"
 
 [payload]
-# 16MiB 窗口：官方 p1 BOOT 从 32MiB 起，留 16MiB 余量已足够且更保守
-# 产地：linyueweia/GF @c4e2a4f5 —— 旧仓已于 2026-12-12 删库，2026-12-12 已搬进本仓 uboot/。
-# 装配只认仓内件（零网络），旧仓没了也照样能出固件。
-file = "uboot/dc-a588-first16m.bin"
-sha256 = "253ecc8018119860b6f79e8c0048ba87e61bfab27b1485e0059ed037f5c51b89"   # 喂进镜像的字节
-# 本件没有 src_offset（不是整链前缀件），源件 = 喂进镜像的那段，两个指纹相等。
-# 仍然写出来：五板口径一致，且「源件被换过」这条路必须永远有判据。
-sha256_source = "253ecc8018119860b6f79e8c0048ba87e61bfab27b1485e0059ed037f5c51b89"
+# 仓内自建 U-Boot（标准 A）：固化「主线 U-Boot v2026.04 + rkbin DDR/BL31 + binman」。
+# 装配时消费 common/build-uboot.sh 产物 build/uboot/dc-a588/u-boot-rockchip.bin；
+# 写到镜像 0x8000 后自然满足 RKNS@0x8000 / FIT@0x800000（binman 把 FIT 放在 0x7f8000）。
+build = "uboot"
 offset = 17408
 window = 16777216
 require_magic = ["RKNS@0x8000", "FIT@0x800000"]
+
+[uboot]
+# 与飞牛官方公开件同一条基线：U-Boot v2026.04 + rkbin（DDR/BL31）+ binman 产
+# u-boot-rockchip.bin（eMMC 布局；SPI 变体由同一构建顺带产出）。
+source = "https://github.com/u-boot/u-boot.git"
+tag = "v2026.04"
+rkbin = "https://github.com/rockchip-linux/rkbin.git"
+rkbin_ref = "master"
+defconfig = "generic-rk3588_defconfig"
+defconfig_fragment = "uboot/defconfig.fragment"
+dtb = "rockchip/rk3588-generic.dtb"
+uboot_fragment = "uboot/uboot.fragment"
 
 [env]
 files = ["fnEnv.txt"]

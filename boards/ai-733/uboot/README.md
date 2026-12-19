@@ -1,12 +1,15 @@
-# uboot/ — AI733（RK3588）u-boot 载荷
+# uboot/ — ai-733（RK3588）U-Boot 源码配置
 
-## ai733-fnos-loader.bin.gz
+本目录**不再放任何预构建 U-Boot 二进制**。U-Boot 由 `common/build-uboot.sh ai-733` 在本仓
+用统一标准构建（RK3568 / RK3588 各一套）：
 
-产地：`linyueweia/ai-ff` @`435d5bee1a2775ee30caa07d450ef3000ced26ab` 的 `uboot/ai733-fnos-loader.bin.gz`
-（2026-12-12 搬进本仓；旧仓已于 2026-12-12 删库，装配只认仓内这份，零网络）。
+- 基线：主线 U-Boot `v2026.04`（与飞牛官方公开 `u-boot-rockchip-spi.bin` 同版本串口径）
+- 底层：rkbin DDR TPL + BL31（`rk3588_ddr_lp4_2112MHz_lp5_2400MHz_v1.24.bin` /
+  `rk3588_bl31_v1.56.elf`）
+- 配置：`generic-rk3588_defconfig` + 本目录 `defconfig.fragment`
+- 设备树：rockchip/rk3588-generic.dtb（generic；主线树内没有本板专用 U-Boot DTB 时的官方做法）
+- 产物：`u-boot-rockchip.bin`（eMMC，FIT@0x7f8000；注入镜像 0x8000 后 = RKNS@0x8000 / FIT@0x800000）
+  以及 `u-boot-rockchip-spi.bin`（SPI 变体，FIT@0x60000，供参考/SPI 启动）
 
-- 内容：原厂 idbloader + `u-boot.itb` 拼接件，gzip 压缩
-- gzip 文件 sha256 = `7025d3d6…`（契约 `[payload].sha256_source`）
-- 解压后喂进镜像的字节 sha256 = `f5ef1b74…`（契约 `[payload].sha256`）
-- 注入目标：官方 fnOS 基镜像 `[17408, 17408+16MiB)` —— 起点 = LBA34（GPT 分区项区结束）
-- 能力核对（字符串在位）：`RKNS@0x8000`、`FIT@0x800000`
+`uboot/SHA256SUMS` 记录本目录源码配置件的自校验（由 `tools/uboot-lint.py --update` 生成）；
+构建产物指纹由 CI artifact / `image-manifest.json` 记录，不进仓。

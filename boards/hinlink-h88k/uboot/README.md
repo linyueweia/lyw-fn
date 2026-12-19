@@ -1,13 +1,15 @@
-# uboot/ — H88K（RK3588）u-boot 前 32MiB 载荷
+# uboot/ — hinlink-h88k（RK3588）U-Boot 源码配置
 
-## h88k-istoreos2025-first32m.bin
+本目录**不再放任何预构建 U-Boot 二进制**。U-Boot 由 `common/build-uboot.sh hinlink-h88k` 在本仓
+用统一标准构建（RK3568 / RK3588 各一套）：
 
-产地：`linyueweia/lyw-hk` @`93be51cf8a0b931133bb9034e8108d45b31444fc` 的
-`uboot/h88k-istoreos2025-first32m.bin`（2026-12-12 搬进本仓；旧仓已于 2026-12-12 删库）。
+- 基线：主线 U-Boot `v2026.04`（与飞牛官方公开 `u-boot-rockchip-spi.bin` 同版本串口径）
+- 底层：rkbin DDR TPL + BL31（`rk3588_ddr_lp4_2112MHz_lp5_2400MHz_v1.24.bin` /
+  `rk3588_bl31_v1.56.elf`）
+- 配置：`generic-rk3588_defconfig` + 本目录 `defconfig.fragment`
+- 设备树：rockchip/rk3588-generic.dtb（generic；主线树内没有本板专用 U-Boot DTB 时的官方做法）
+- 产物：`u-boot-rockchip.bin`（eMMC，FIT@0x7f8000；注入镜像 0x8000 后 = RKNS@0x8000 / FIT@0x800000）
+  以及 `u-boot-rockchip-spi.bin`（SPI 变体，FIT@0x60000，供参考/SPI 启动）
 
-- 大小 33537024 B —— 恰好等于 32MiB 窗口，不需要 trim/pad
-- sha256 = `7749c9b6…`（整份；无 `src_offset`，契约 `[payload].sha256` 即整份哈希）
-- 注入目标：官方 fnOS 基镜像 `[17408, 17408+32MiB)`
-- 能力核对（字符串在位）：`RKNS@0x8000`、`FIT@0x800000`
-- 注：目录里早先那条 `h88k-vendor-first32m.bin` 的 SHA256SUMS 记录是别的件，
-  与契约无关，已按实件改正（2026-12-12）
+`uboot/SHA256SUMS` 记录本目录源码配置件的自校验（由 `tools/uboot-lint.py --update` 生成）；
+构建产物指纹由 CI artifact / `image-manifest.json` 记录，不进仓。

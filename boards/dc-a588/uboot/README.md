@@ -1,14 +1,15 @@
-# uboot/ — DC-A588 u-boot 前 16MiB 载荷
+# uboot/ — dc-a588（RK3588）U-Boot 源码配置
 
-## dc-a588-first16m.bin
+本目录**不再放任何预构建 U-Boot 二进制**。U-Boot 由 `common/build-uboot.sh dc-a588` 在本仓
+用统一标准构建（RK3568 / RK3588 各一套）：
 
-来源：dc-a588-20261130-r35 固件镜像引导区（bytes [17408, 16MiB)，sha256 见 SHA256SUMS）。
+- 基线：主线 U-Boot `v2026.04`（与飞牛官方公开 `u-boot-rockchip-spi.bin` 同版本串口径）
+- 底层：rkbin DDR TPL + BL31（`rk3588_ddr_lp4_2112MHz_lp5_2400MHz_v1.24.bin` /
+  `rk3588_bl31_v1.56.elf`）
+- 配置：`generic-rk3588_defconfig` + 本目录 `defconfig.fragment`
+- 设备树：rockchip/rk3588-generic.dtb（generic；主线树内没有本板专用 U-Boot DTB 时的官方做法）
+- 产物：`u-boot-rockchip.bin`（eMMC，FIT@0x7f8000；注入镜像 0x8000 后 = RKNS@0x8000 / FIT@0x800000）
+  以及 `u-boot-rockchip-spi.bin`（SPI 变体，FIT@0x60000，供参考/SPI 启动）
 
-- r35 固件在 DC-A588 实机验证过启动 —— DDR 初始化板级专属，这是唯一可靠来源
-- 布局：RKNS@0x8000、FIT@0x800000（在整镜像坐标；本文件已含 17408B 偏移）
-- 注入目标：官方 fnOS 基镜像 bytes [17408, 16MiB) —— 起点 = LBA34
-  （GPT 分区项区结束处，不碰母本分区表）；止点 16MiB = 母本 p1 BOOT 之前
-- 能力核对（字符串在位）：boot.scr / booti / scan_dev_for_boot / boot_targets /
-  ext4 / efi / GPT
-- 已知风险：非 bootflow 命令形态的 distro_bootcmd；首刷用串口观察
-  scan_dev_for_boot 阶段，失败按 lyw-hk「u-boot 打点法」定位
+`uboot/SHA256SUMS` 记录本目录源码配置件的自校验（由 `tools/uboot-lint.py --update` 生成）；
+构建产物指纹由 CI artifact / `image-manifest.json` 记录，不进仓。

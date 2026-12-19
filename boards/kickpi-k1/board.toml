@@ -31,16 +31,25 @@ repo = "https://github.com/unifreq/linux-6.18.y.git"
 ref = "main"
 
 [payload]
-# 32MiB 全量前缀件：有效的 [17408:] 才是载荷，文件头部是 GPT 区（必须跳过）。
-# 产地：linyueweia/lyw-kf @7123a384 —— 旧仓已于 2026-12-12 删库，2026-12-12 已搬进本仓 uboot/。
-# 装配只认仓内件（零网络），旧仓没了也照样能出固件。
-file = "uboot/k1-ki-first32m.bin"
-sha256 = "dec3a9c02f04e0a99dd86b7b0692ab645a86c8a91ddfc4a0df834f5e07f518cb"   # [17408:] 切片
-sha256_source = "cca4477c8b58ed669a44feda5ebc5dd59b59229c2e55054055e52d9072280e69"
-src_offset = 17408
+# 仓内自建 U-Boot（标准 A）：固化「主线 U-Boot v2026.04 + rkbin DDR/BL31 + binman」。
+# 装配时消费 common/build-uboot.sh 产物 build/uboot/kickpi-k1/u-boot-rockchip.bin；
+# 写到镜像 0x8000 后自然满足 RKNS@0x8000 / FIT@0x800000（binman 把 FIT 放在 0x7f8000）。
+build = "uboot"
 offset = 17408
 window = 33554432
 require_magic = ["RKNS@0x8000", "FIT@0x800000"]
+
+[uboot]
+# 与飞牛官方公开件同一条基线：U-Boot v2026.04 + rkbin（DDR/BL31）+ binman 产
+# u-boot-rockchip.bin（eMMC 布局；SPI 变体由同一构建顺带产出）。
+source = "https://github.com/u-boot/u-boot.git"
+tag = "v2026.04"
+rkbin = "https://github.com/rockchip-linux/rkbin.git"
+rkbin_ref = "master"
+defconfig = "generic-rk3568_defconfig"
+defconfig_fragment = "uboot/defconfig.fragment"
+dtb = "rockchip/rk3568-generic.dtb"
+uboot_fragment = "uboot/uboot.fragment"
 
 [env]
 files = ["fnEnv.txt"]

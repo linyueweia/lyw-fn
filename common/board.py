@@ -145,34 +145,59 @@ def problems(bid, root=None):
     if "/" in name:
         errs.append(f"[dtb].name={name!r} 不能带路径（内核 Makefile 按裸名登记）")
 
-    # ── 载荷：必须有 url 或 file，且必须给 sha256 ──────────────────────
+    # ── 载荷：标准 A = 仓内自建 U-Boot（build="uboot"）；旧 file/url 形态保留兼容 ──
     p = c["payload"] or {}
-    if not (p.get("url") or p.get("file") or p.get("inherit_base")):
+    if p.get("build") == "uboot":
+        ub = c.get("uboot") or {}
+        for k in ("source", "tag", "rkbin", "rkbin_ref", "defconfig",
+                  "defconfig_fragment", "dtb", "uboot_fragment"):
+            if not ub.get(k):
+                errs.append(f"[uboot].{k} 缺失 —— 自建 U-Boot 契约必须显式锁定")
+        if ub.get("defconfig"):
+            want = "generic-rk3568_defconfig" if str(c.get("soc")) == "rk3568" else "generic-rk3588_defconfig"
+            if str(c.get("soc")) in ("rk3568", "rk3588") and ub["defconfig"] != want:
+                errs.append(f"[uboot].defconfig={ub['defconfig']!r} 必须是 {want}（同 SoC 一套标准）")
+        for k in ("defconfig_fragment", "uboot_fragment"):
+            f = ub.get(k, "")
+            if f and not os.path.isfile(os.path.join(bdir(bid, root), f)):
+                errs.append(f"[uboot].{k}={f!r} 不存在")
+        if p.get("file") or p.get("url") or p.get("sha256") or p.get("sha256_source"):
+            errs.append("[payload] build=\"uboot\" 时不许再给 file/url/sha256 —— 载荷由仓内构建产生，旧预构建件已废除")
+        if int(p.get("offset", 0)) != 17408:
+            errs.append(f"[payload].offset={p.get('offset')} 必须是 17408（LBA34 = GPT 分区项区结束）")
+        if int(p.get("window", 0)) <= 0:
+            errs.append("[payload].window 必须 > 0")
+        if not p.get("require_magic"):
+            errs.append("[payload].require_magic 缺失 —— 自建 U-Boot 必须钉 RKNS/FIT 魔数")
+        p = {}   # 跳过旧载荷校验
+    if not p:
+        pass
+    elif not (p.get("url") or p.get("file") or p.get("inherit_base")):
         errs.append("[payload] 三者必须给一个：url（仓外 pin）/ file（仓内）/ inherit_base（沿用基镜像自带引导件）")
-    if not p.get("sha256") and not p.get("inherit_base"):
+    if p and not p.get("sha256") and not p.get("inherit_base"):
         errs.append("[payload].sha256 缺失 —— 载荷不做指纹校验等于不校验")
-    if p.get("url") and "/raw/" not in p["url"] and "/releases/download/" not in p["url"]:
+    if p and p.get("url") and "/raw/" not in p["url"] and "/releases/download/" not in p["url"]:
         errs.append("[payload].url 必须是可直取的 raw/release 地址（github.com/<owner>/<repo>/raw/<sha>/…）")
     # ── 载荷自洽：整合仓必须能独立出固件，兄弟仓删了也得活 ──────────────
     # 2026-12-12：五块板的 url 还指着 ai-ff/GF/lyw-hk/lyw-kf/xck-nas 的 raw，
     # 那些仓是「已删库」的兄弟仓 —— 以 url 为真相源的装配等于把产线挂在别人的坟头上。
     # 判据不是「注释里别出现旧仓名」（产地留痕有用），而是「运行时不许去旧仓取件」。
-    if p.get("file") and p.get("url"):
+    if p and p.get("file") and p.get("url"):
         errs.append("[payload] file 与 url 同时给 —— 两个真相源必漂，仓内件在位就只留 file")
-    if p.get("file"):
+    if p and p.get("file"):
         pf = os.path.join(bdir(bid, root), p["file"])
         if not os.path.isfile(pf):
             errs.append(f"[payload].file={p['file']!r} 不在仓内（期望 boards/{bid}/{p['file']}）")
         elif os.path.getsize(pf) == 0:
             errs.append(f"[payload].file={p['file']!r} 是空文件")
-    if p.get("url"):
+    if p and p.get("url"):
         m = re.match(r"https?://github\.com/([^/]+)/([^/]+)/", p["url"])
         if m and m.group(1).lower() == "linyueweia" and m.group(2) != "fnnas-base-images":
             errs.append(f"[payload].url 指向旧板仓 linyueweia/{m.group(2)} —— 整合后该仓要删，"
                         f"把载荷搬进 boards/{bid}/uboot/ 并改用 file")
     off = int(p.get("offset", 0))
     win = int(p.get("window", 0))
-    if not p.get("inherit_base"):
+    if p and not p.get("inherit_base"):
         if off != 17408:
             errs.append(f"[payload].offset={off} 必须是 17408（LBA34 = GPT 分区项区结束）")
         if win <= 0:

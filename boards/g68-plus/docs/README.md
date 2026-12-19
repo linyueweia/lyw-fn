@@ -21,7 +21,7 @@
 | `assets/board.json` | 飞牛 board.json（model + led-power 声明） |
 | `gates/dts-gate.sh` | DTB 硬门禁（唯一入口）：身份 / 无 bootargs / 双网口 / DSA / PCIe / 灯 |
 | `refs/` | 原厂 SPI 真值 dts + 第三方飞牛 DTB 参照（只对照，不装配） |
-| `uboot/g68-fnos-first32m.bin` | 仓内 u-boot 载荷（产地与指纹见 `uboot/README.md`） |
+| `uboot/defconfig.fragment` | 仓内 u-boot 载荷（产地与指纹见 `uboot/README.md`） |
 | `docs/README.md` | 本说明 |
 
 ## 与标准骨架的差异

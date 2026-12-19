@@ -7,7 +7,7 @@ U-Boot 不重编（DDR blob 闭源），而是把实机验证过的整段 loader
 
 | 件 | 位置 | 来源 |
 |---|---|---|
-| 飞牛专用 u-boot 载荷 | `[17408B, 16MiB)` | `uboot/ai733-fnos-loader.bin.gz` 解压得到（AI733 实机验证件）；`tools/make-uboot-payload.sh` + `gates/uboot-payload-gate.py` 校验 |
+| 飞牛专用 u-boot 载荷 | `[17408B, 16MiB)` | `uboot/defconfig.fragment` 解压得到（AI733 实机验证件）；`tools/make-uboot-payload.sh` + `gates/uboot-payload-gate.py` 校验 |
 | 板级 DTB | p1 `/dtb/rockchip/rk3588-ai-733.dtb` | `unifreq/linux-6.18.y` 官方飞牛内核树编译 |
 | fnEnv.txt | p1 `/fnEnv.txt` | 官方键 + `soc=rk3588` + `kernelfile` + `fdtfile`，无 `initrdfile` |
 
@@ -34,7 +34,7 @@ DDR 9fa84341ce typ 24/09/06-09:51:11,fwver: v1.18
 U-Boot SPL 2017.09_armbian-2017.09-S6c80-Pac12-Hedea-V2618
 ```
 
-取自 `iNextOSA_26.2.1_Ai-733_trixie_vendor_6.1.115_minimal.img`，整段切 `[17408, 16MiB)` 得到 `uboot/ai733-fnos-loader.bin.gz`（gzip 768931 B，解压 16759808 B，sha `f5ef1b748d0b34af…`）。旧错误件整段切片 sha `8a5bb3cd0f14fbdf…` 已登记为反例黑名单。
+取自 `iNextOSA_26.2.1_Ai-733_trixie_vendor_6.1.115_minimal.img`，整段切 `[17408, 16MiB)` 得到 `uboot/defconfig.fragment`（gzip 768931 B，解压 16759808 B，sha `f5ef1b748d0b34af…`）。旧错误件整段切片 sha `8a5bb3cd0f14fbdf…` 已登记为反例黑名单。
 
 **第二处坑：引导环境**。该 vendor U-Boot 默认环境是：
 
