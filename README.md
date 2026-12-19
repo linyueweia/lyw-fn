@@ -11,8 +11,9 @@
 >   与飞牛官方公开 `u-boot-rockchip-spi.bin`（同版本串口径）一致。
 > - **B. DTS 全量覆盖内核源码树**：全部板级 DTS 都是源码形态（`#include "rk3568.dtsi"` /
 >   `"rk3588.dtsi"` + 只写差异），禁止 dtc 反编译 dump；`tools/dts-source-lint.py` 判源码形态，
->   `tools/dts-coverage.py` 判全量覆盖（基线节点不能丢，GPU/NPU/VPU/RGA/MPP-SRV 必须 okay，
->   电源/LED/PWM/USB/HDMI/音频/时钟/存储/网络/温控齐全），构建期强制运行。
+>   `tools/dts-coverage.py` 判全量覆盖（基线节点不能丢，GPU/NPU/VPU/RGA/MPP-SRV/JPEG 必须 okay，
+>   RK3588 另含 JPEG 编码与 AV1，两路 SoC 均含 crypto；电源/LED/PWM/USB/HDMI/音频/时钟/
+>   存储/网络/温控齐全），构建期强制运行。
 > - **C. 一套流程**：新板照本文与 `docs/框架标准.md` 走，契约/构建/门禁/编排全部共享。
 
 ## 为什么合并（不是"整理仓库"，是消灭一类缺陷）

@@ -1076,6 +1076,34 @@
 		rockchip,disable-auto-freq;
 		reset-names = "video_a", "video_h";
 	};
+	bd_vdpu: vdpu@fdea0400 {
+		compatible = "rockchip,vpu-decoder-v2";
+		reg = <0x0 0xfdea0400 0x0 0x400>;
+		interrupts = <0x0 0x8b 0x4>;
+		interrupt-names = "irq_dec";
+		clocks = <&cru 0xee &cru 0xef>;
+		clock-names = "aclk_vcodec", "hclk_vcodec";
+		resets = <&cru 0x11a &cru 0x11b>;
+		reset-names = "video_a", "video_h";
+		iommus = <&vdpu_mmu>;
+		power-domains = <&power 0xb>;
+		rockchip,srv = <&bd_mpp_srv>;
+		rockchip,taskqueue-node = <0x0>;
+		rockchip,resetgroup-node = <0x0>;
+		status = "okay";
+	};
+	bd_crypto: crypto@fe380000 {
+		compatible = "rockchip,rk3568-crypto";
+		reg = <0x0 0xfe380000 0x0 0x4000>;
+		interrupts = <0x0 0x4 0x4>;
+		clocks = <&cru 0x6a &cru 0x6b &cru 0x6c &cru 0x6d>;
+		clock-names = "aclk", "hclk", "sclk", "apb_pclk";
+		assigned-clocks = <&cru 0x6c>;
+		assigned-clock-rates = <0xbebc200>;
+		resets = <&cru 0x69>;
+		reset-names = "crypto-rst";
+		status = "okay";
+	};
 	bd_wireless_bluetooth: wireless-bluetooth {
 		pinctrl-names = "default", "rts_gpio";
 		pinctrl-0 = <&uart8m0_rtsn>;
@@ -3294,6 +3322,7 @@
 &usb_host0_xhci {
 	status = "okay";
 	dr_mode = "otg";
+	reset-names = "usb3-otg";
 	maximum-speed = "high-speed";
 	phys = <&usb2phy0_otg>;
 	phy-names = "usb2-phy";
@@ -3314,6 +3343,7 @@
 &usb_host1_xhci {
 	status = "okay";
 	dr_mode = "host";
+	reset-names = "usb3-host";
 	snps,dis_enblslpm_quirk;
 	snps,dis-u2-freeclk-exists-quirk;
 	snps,dis_rxdet_inp3_quirk;

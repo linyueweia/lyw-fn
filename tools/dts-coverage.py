@@ -143,7 +143,23 @@ def _compile_base(soc, kernel_dir, dtsi=None):
         dts = os.path.join(tmp, "base.dts")
         pp = os.path.join(tmp, "base.pp")
         dtb = os.path.join(tmp, "base.dtb")
-        open(dts, "w").write('/dts-v1/;\n#include "%s"\n' % dtsi)
+        if soc == "rk3568" and dtsi == "rk3568.dtsi":
+            # RK3568 官方完整加速器集合在 rk3568-ip.dtsi（vpu/gpu/npu/rga/crypto 片段），
+            # 其中引用了 PMIC 的 vdd_* 标签：用最小 stub 让基线可独立编译。
+            txt = ('/dts-v1/;\n'
+                   '/ {\n'
+                   '\tvdd_logic: stub-vdd-logic { regulator-name = "vdd_logic"; };\n'
+                   '\tvdd_gpu: stub-vdd-gpu { regulator-name = "vdd_gpu"; };\n'
+                   '\tvdd_npu: stub-vdd-npu { regulator-name = "vdd_npu"; };\n'
+                   '\tvdd_cpu: stub-vdd-cpu { regulator-name = "vdd_cpu"; };\n'
+                   '};\n'
+                   '#define DT_ENABLE_NPU 1\n'
+                   '#include "rk3568.dtsi"\n'
+                   '#include "rk3568-ip.dtsi"\n'
+                   '/ { };\n')
+        else:
+            txt = '/dts-v1/;\n#include "%s"\n' % dtsi
+        open(dts, "w").write(txt)
         r = subprocess.run(["cpp", "-nostdinc", "-D__DTS__", "-I", rd, "-I",
                             os.path.join(kd, "include"), "-undef", "-x", "assembler-with-cpp",
                             dts, "-o", pp], capture_output=True)
@@ -206,8 +222,8 @@ def check_dtb(bid, dtb_path, kernel_dir=None, soc=None):
             for p in sorted(base_paths - paths):
                 if p.startswith("/__symbols__"):
                     continue
-                if p.startswith("/pinctrl"):
-                    continue  # /omit-if-no-ref/ 引脚态：只保留被引用的
+                if p.startswith(("/pinctrl", "/stub-")):
+                    continue  # /omit-if-no-ref/ 引脚态 + 基线编译用 stub regulator
                 if any(p == x or p.startswith(x + "/") for x in frag_deleted):
                     continue
                 miss.append(p)
@@ -243,6 +259,29 @@ def check_dtb(bid, dtb_path, kernel_dir=None, soc=None):
         errs.append(f"[{bid}] RGA 节点缺失或未启用")
     if not ok(lambda p, n: "mpp-service" in _prop_str(n, "compatible") or p == "/mpp-srv"):
         errs.append(f"[{bid}] 缺 /mpp-srv 节点（飞牛 rk_vcodec 驱动绑定 mpp-service）")
+
+    # ②b 其余 SoC 级硬件引擎（飞牛多媒体/安全全家桶）
+    def _excl(p):
+        return p.startswith(("/pinctrl", "/efuse"))
+    jpegd = ok(lambda p, n: "jpeg" in _prop_str(n, "compatible").lower()
+               and ("dec" in _prop_str(n, "compatible").lower()
+                    or "jpegd" in _prop_str(n, "compatible").lower()) and not _excl(p))
+    if not jpegd:
+        errs.append(f"[{bid}] JPEG 解码节点未启用（jpegd / rkv-jpeg-decoder）")
+    if (soc or "") == "rk3588":
+        jpege = ok(lambda p, n: ("jpege" in _prop_str(n, "compatible").lower()
+                                 or ("jpeg" in _prop_str(n, "compatible").lower()
+                                     and "enc" in _prop_str(n, "compatible").lower()))
+                   and not _excl(p))
+        if not jpege:
+            errs.append(f"[{bid}] JPEG 编码节点未启用（jpege-core / vpu-jpege）")
+        av1 = ok(lambda p, n: "av1" in _prop_str(n, "compatible").lower()
+                 and "iommu" not in _prop_str(n, "compatible").lower() and not _excl(p))
+        if not av1:
+            errs.append(f"[{bid}] AV1 解码节点未启用（av1d / av1-decoder）")
+    crypto = ok(lambda p, n: "crypto" in _prop_str(n, "compatible").lower() and not _excl(p))
+    if not crypto:
+        errs.append(f"[{bid}] 硬件加解密节点未启用（crypto@）")
 
     # ③ 功能子系统节点必须齐全（硬件存在者启用状态由板级门禁另判）
     def need(title, pred, desc):
@@ -324,6 +363,8 @@ SELFTEST_GOOD = """/dts-v1/;
     ethernet@fe010000 { status = "okay"; };
     thermal-zones { cpu-thermal { thermal-sensors = <&tsadc 0>; }; };
     tsadc: tsadc@fe710000 { compatible = "rockchip,rk3568-tsadc"; status = "okay"; };
+    jpegd@fdb90000 { compatible = "rockchip,rkv-jpeg-decoder-v1"; status = "okay"; };
+    crypto@fe370000 { compatible = "rockchip,rk3588-crypto"; status = "okay"; };
     gpu@fde60000 { compatible = "arm,mali-bifrost"; status = "okay"; };
     npu@fde40000 { compatible = "rockchip,rk3568-rknpu"; status = "okay"; };
     rkvdec@fdf80200 { compatible = "rockchip,rkv-decoder-rk3568"; status = "okay"; };
@@ -360,9 +401,29 @@ def selftest():
             ("GPU 未启用", 'gpu@fde60000 { compatible = "arm,mali-bifrost"; status = "okay"; };',
              'gpu@fde60000 { compatible = "arm,mali-bifrost"; status = "disabled"; };'),
             ("温控 sensor 裸数字", 'thermal-sensors = <&tsadc 0>;', 'thermal-sensors = <0x1234 0>;'),
+            ("JPEG 解码被删", 'jpegd@fdb90000 { compatible = "rockchip,rkv-jpeg-decoder-v1"; status = "okay"; };', ""),
+            ("Crypto 被删", 'crypto@fe370000 { compatible = "rockchip,rk3588-crypto"; status = "okay"; };', ""),
         ]:
             bad = build(SELFTEST_GOOD.replace(old, new), "bad")
             e, _ = check_dtb("t", bad)
+            if not e:
+                fails.append("负例没抓到：" + title)
+        # RK3588 专属判据（JPEG 编码 / AV1 解码）
+        good3588 = SELFTEST_GOOD.replace(
+            'mpp-srv { compatible = "rockchip,mpp-service"; status = "okay"; };',
+            'jpege-core@fdba0000 { compatible = "rockchip,vpu-jpege-core"; status = "okay"; };\n'
+            '    av1d@fdc70000 { compatible = "rockchip,av1-decoder"; status = "okay"; };\n'
+            '    mpp-srv { compatible = "rockchip,mpp-service"; status = "okay"; };')
+        g3588 = build(good3588, "good3588")
+        e, _ = check_dtb("t", g3588, soc="rk3588")
+        if e:
+            fails.append("RK3588 正例被误判：" + "; ".join(e))
+        for title, old, new in [
+            ("JPEG 编码被删", 'jpege-core@fdba0000 { compatible = "rockchip,vpu-jpege-core"; status = "okay"; };', ""),
+            ("AV1 解码被删", 'av1d@fdc70000 { compatible = "rockchip,av1-decoder"; status = "okay"; };', ""),
+        ]:
+            bad = build(good3588.replace(old, new), "bad3588")
+            e, _ = check_dtb("t", bad, soc="rk3588")
             if not e:
                 fails.append("负例没抓到：" + title)
         # 静态：正例/负例
@@ -377,7 +438,7 @@ def selftest():
         print("✗ " + f, file=sys.stderr)
     if fails:
         return 1
-    print("✓ dts-coverage 自测通过（正例 1 / 负例 7）")
+    print("✓ dts-coverage 自测通过（正例 2 / 负例 9）")
     return 0
 
 
