@@ -18,6 +18,13 @@
 		stdout-path = "serial2:1500000n8";
 	};
 
+	ir_receiver: ir-receiver {
+		compatible = "gpio-ir-receiver";
+		gpios = <&gpio0 RK_PD4 GPIO_ACTIVE_LOW>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&ir_int_pin>;
+	};
+
 	analog_sound: analog-sound {
 		compatible = "audio-graph-card";
 		label = "rk3588-es8388";
@@ -1211,4 +1218,16 @@
  */
 &usb_host2_xhci {
 	status = "disabled";
+};
+
+/* HDMI IN：官方树 h88k-v31 / T6 / 厂商 6.1 DTS 同款（此前只留了 pinctrl/cma 占位，节点漏开） */
+&hdmi_receiver_cma {
+	status = "okay";
+};
+
+&hdmi_receiver {
+	status = "okay";
+	hpd-gpios = <&gpio2 RK_PB5 GPIO_ACTIVE_LOW>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&hdmim1_rx_cec &hdmim1_rx_hpdin &hdmim1_rx_scl &hdmim1_rx_sda &hdmirx_det>;
 };
