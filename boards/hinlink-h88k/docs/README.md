@@ -21,7 +21,7 @@
 | `refs/` | `t6-official.dtb`、`istoreos-h88k.dtb`、实机 iNextOS DTB、厂商 6.1 DTS，以及 `make-final-dtb-legacy.py` / `verify-dtb-legacy-vendordtb.sh`（厂商 DTB → 板级 DTS 的改造链，本板 DTS 的来源证据） |
 | `uboot/` | 标准 A 自建 U-Boot 配置（`defconfig.fragment` + `uboot.fragment` + README/SHA256SUMS，零二进制） |
 | `docs/H88K-fnOS-可用配方.md` | 实机配方（含内存 bank 与 T6 对齐的取证；U-Boot 段落已更新为标准 A） |
-| 本说明 / 配方 | 2026-12-20 全量基线补齐：HDMI IN（`hdmi_receiver` + CMA + hpd/pinctrl）、红外接收、JPEG 编解码/crypto/GRF；**待实机 dmesg 验证** |
+| 本说明 / 配方 | 2026-12-20 全量基线补齐：HDMI IN（`hdmi_receiver` + CMA + hpd/pinctrl）、红外接收、JPEG 编解码/crypto/GRF；2026-12-21 补齐显示 OF-graph（VOP2→HDMI0/1/DP0/DP1）、Type-C（HUSB311@i2c6 + usb_host0_xhci otg + usbdp_phy0 altmode）、ES8388 四路 supply；**待实机 dmesg 验证** |
 
 ## 与标准骨架的差异
 

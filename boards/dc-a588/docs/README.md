@@ -12,7 +12,7 @@
 | DTB | `rk3588-dc-a588.dtb`（飞牛树 `unifreq/linux-6.18.y` 现编） |
 | 载荷窗口 | 16 MiB（`[17408, 17408+16MiB)`） |
 | 成熟度 | **基线（范式）** |
-| 特有件 | MAC 派生服务（`dc-a588-set-mac.sh` + `dc-a588-fix-macs.service`）、NPU 钉核（`[rknn].core_mask = "all"`） |
+| 特有件 | MAC 派生服务（`dc-a588-set-mac.sh` + `dc-a588-fix-macs.service`）、NPU 钉核（`[rknn].core_mask = "all"`）、红外接收（`gpio-ir-receiver` @ GPIO3_PD5） |
 
 ## 本板目录
 

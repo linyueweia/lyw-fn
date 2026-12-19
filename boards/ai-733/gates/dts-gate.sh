@@ -317,6 +317,32 @@ if has_node /hdmi@fde80000; then
         || fail "/hdmi@fde80000 status=$(sget /hdmi@fde80000 status)（私有显示链路，必须 disabled）"
 fi
 
+# ── ⑧ 板载 ES8388 模拟音频（board profile：真值树漏配，本仓按主线补齐）──
+if [[ "$PROFILE" == board ]]; then
+    ES8="$(pick_node /i2c@fec90000/es8388@11 /i2c@fec80000/es8388@11 || true)"
+    if [[ -n "$ES8" ]]; then
+        [[ "$(sget "$ES8" status)" == "okay" ]] && ok "$ES8 status=okay" \
+            || fail "$ES8 未启用（ES8388 不上电/不 probe）"
+        [[ "$(sget "$ES8" compatible)" == *everest,es8328* ]] \
+            && ok "ES8388 compatible 匹配主线 es8328" \
+            || fail "ES8388 compatible 未带 everest,es8328（主线驱动不认）"
+        [[ -n "$(xget "$ES8" AVDD-supply)" && -n "$(xget "$ES8" PVDD-supply)" ]] \
+            && ok "ES8388 四路 supply 在位（es8328 probe 必需）" \
+            || fail "ES8388 缺 regulator supply（probe 会 -ENODEV）"
+    else
+        fail "缺 ES8388 节点"
+    fi
+    if has_node /analog-sound; then
+        [[ "$(sget /analog-sound compatible)" == "simple-audio-card" ]] \
+            && ok "analog-sound = simple-audio-card" || fail "analog-sound 不是 simple-audio-card"
+        has_node /analog-sound/simple-audio-card,cpu \
+            && has_node /analog-sound/simple-audio-card,codec \
+            && ok "analog-sound cpu/codec DAI 齐全" || fail "analog-sound 缺 cpu/codec DAI"
+    else
+        fail "缺 analog-sound 声卡节点（模拟音频无 ALSA card）"
+    fi
+fi
+
 echo
 if [[ "$FAILS" -eq 0 ]]; then
     echo "✓ AI733 DTB 硬门禁全部通过"

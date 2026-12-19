@@ -17,6 +17,7 @@
 - **无板载 WiFi**：mini PCIe 可选模块；**与 msata 互斥**（pcie2x1l2 与 sata0 共用 combphy0_ps，二选一）
 - **风扇**：2Pin 5V PWM0 控制；**LED**：PWR 红（电源）+ SYS 绿（GPIO4_B5 低有效 heartbeat）
 - 串口 UART2（1500000n8）；PMIC RK806（system-power-controller）；RTC HYM8563
+- **红外接收**：原厂 pwm7m0（GPIO0_PC0）remotectl-pwm；6.18 树无该驱动，按主线 `gpio-ir-receiver` 接同一引脚（2026-12-21 补）
 
 ## 本板关键决策（每条有出处）
 

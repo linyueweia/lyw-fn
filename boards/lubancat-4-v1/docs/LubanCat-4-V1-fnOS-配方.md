@@ -21,3 +21,8 @@
 
 ## 5. 验收
 - TF 卡实机启动到 `trim login:`，详见 `docs/README.md`「实机验证状态」
+
+
+## 2026-12-21 硬件事实补齐
+
+- 板载红外接收：原厂 DTS 用 `rockchip,remotectl-pwm`（pwm7m0，GPIO0_PC0），飞牛 6.18 树无该 BSP 驱动；本仓在 DTS 增加 `gpio-ir-receiver` 节点接同一引脚（`gpio0 RK_PC0 GPIO_ACTIVE_LOW`，pinctrl 上拉），按键映射由 rc-core / 用户态 `ir-keytable` 加载。原厂三条 NEC 用户码表见 `refs/refs_rk3588s-lubancat-4-v1.factory.dts` pwm@febd0030。

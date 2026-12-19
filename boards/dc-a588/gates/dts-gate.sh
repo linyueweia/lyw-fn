@@ -206,6 +206,11 @@ have 'system-power-controller' && ok "PMIC system-power-controller（poweroff �
     || fail "缺 system-power-controller"
 have 'haoyu,hym8563' && ok "RTC hym8563 在位" || fail "缺 RTC"
 have 'everest,es8388' && ok "es8388 音频在位" || fail "缺 es8388"
+node 'ir-receiver' | grep -q 'compatible = "gpio-ir-receiver"' \
+    && ok "红外接收 = gpio-ir-receiver（GPIO3_PD5 原厂 pwm11m3 脚）" \
+    || fail "缺 gpio-ir-receiver 红外节点"
+node 'ir-receiver' | grep -q 'gpios = ' && ok "红外 GPIO 在位" || fail "红外节点缺 gpios"
+node 'analog-sound' | grep -q 'hp-det-gpios' && ok "es8388 声卡 hp-det 在位" || fail "analog-sound 缺 hp-det-gpios"
 node 'can@fea50000' | grep -q 'status = "okay"' && ok "can0 okay" || true
 
 # ---------- ⑪ /memory 不得出现（lyw-hk T6 口径：u-boot 注入）----------

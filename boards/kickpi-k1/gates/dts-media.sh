@@ -81,6 +81,18 @@ for u in 'rkvdec@fdf80200 \{' 'rkvenc@fdf40000 \{' 'jpegd@fded0000 \{' 'iep@fdef
   else echo "  ✗    单元缺失: $u"; FAIL=1; fi
 done
 
+echo "-- 模拟声卡：RK809 codec 走主线 simple-audio-card（不得再写厂商 multicodecs-card）"
+if grep -q 'compatible = "simple-audio-card"' "$TMP/d.dts" && ! grep -q 'rockchip,multicodecs-card' "$TMP/d.dts"; then
+  echo "  OK   simple-audio-card 绑定（飞牛 6.18 树无 multicodecs-card 驱动）"
+else
+  echo "  ✗   声卡仍是厂商 multicodecs-card 或非 simple-audio-card（codec 永不 probe）"; FAIL=1
+fi
+if grep -q 'rockchip,rk809-codec' "$TMP/d.dts" && grep -q 'hp-det-gpios' "$TMP/d.dts"; then
+  echo "  OK   rk817_codec 匹配串 + hp-det 在位"
+else
+  echo "  ✗   rk809 codec 匹配串或 hp-det 缺失"; FAIL=1
+fi
+
 echo "------------------------------------------------"
 if [ "$FAIL" = "0" ]; then echo "MEDIA-DTS GATE: ALL PASS"; else echo "MEDIA-DTS GATE: FAIL"; fi
 exit $FAIL

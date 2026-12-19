@@ -51,6 +51,44 @@
 		rockchip,resetgroup-node = <0x0>;
 		status = "disabled";
 	};
+	/* 板载 ES8388 模拟音频：i2c7@11，i2s0 主控；主线 es8328 驱动匹配
+	 * everest,es8388。厂商版是 rockchip,multicodecs-card（飞牛 6.18 树
+	 * 没有该驱动），按主线 simple-audio-card 重写；hp-det 用 GPIO1_PD5
+	 * （bd_hp_detect），spk-con/hp-con 厂商功放使能脚主线 simple-card
+	 * 不支持，维持常开。 */
+	bd_analog_sound: analog-sound {
+		compatible = "simple-audio-card";
+		pinctrl-names = "default";
+		pinctrl-0 = <&bd_hp_detect>;
+		simple-audio-card,name = "rockchip,es8388";
+		simple-audio-card,format = "i2s";
+		simple-audio-card,bitclock-master = <&bd_masterdai>;
+		simple-audio-card,frame-master = <&bd_masterdai>;
+		simple-audio-card,hp-det-gpios = <&gpio1 0x1d 0x0>;
+		simple-audio-card,mclk-fs = <256>;
+		simple-audio-card,routing =
+			"Headphone", "LOUT1",
+			"Headphone", "ROUT1",
+			"Speaker", "LOUT2",
+			"Speaker", "ROUT2",
+			"LINPUT1", "Main Mic",
+			"LINPUT2", "Main Mic",
+			"RINPUT1", "Headset Mic",
+			"RINPUT2", "Headset Mic";
+		simple-audio-card,widgets =
+			"Microphone", "Main Mic",
+			"Microphone", "Headset Mic",
+			"Headphone", "Headphone",
+			"Speaker", "Speaker";
+		status = "okay";
+		simple-audio-card,cpu {
+			sound-dai = <&i2s0_8ch>;
+		};
+		bd_masterdai: simple-audio-card,codec {
+			sound-dai = <&bd_es8388>;
+			system-clock-frequency = <12288000>;
+		};
+	};
 	bd_bridge: bridge {
 		compatible = "radxa,ra620";
 		status = "disabled";
@@ -1368,10 +1406,18 @@
 &i2c7 {
 	status = "okay";
 	bd_es8388: es8388@11 {
-		compatible = "everest,es8388";
+		compatible = "everest,es8388", "everest,es8328";
 		reg = <0x11>;
+		assigned-clocks = <&cru 0x39>;
+		assigned-clock-rates = <0xbb8000>;
+		clocks = <&cru 0x39>;
+		clock-names = "mclk";
 		#sound-dai-cells = <0x0>;
-		status = "disabled";
+		AVDD-supply = <&bd_pldo_reg4>;
+		DVDD-supply = <&bd_pldo_reg2>;
+		HPVDD-supply = <&bd_pldo_reg4>;
+		PVDD-supply = <&bd_pldo_reg4>;
+		status = "okay";
 	};
 };
 

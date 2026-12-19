@@ -72,7 +72,7 @@ setenv consoleargs "console=${serial_port},1500000 ${consoleargs}"
 
 ## 硬件真值边界（2026-12-11 升级）
 
-**基准（业主指定）= armbian 提取件** `refs/rk3588-ai-733-armbian.dtb`（`linyueweia/ai` 仓库里那台能跑起来的 armbian 系统）；**交叉校验 = 已在本板成功启动的第三方 fnOS 固件提取树** `refs/rk3588-ai-733-fnos-hardware-truth.dtb`（`fnnas_rockchip_ai-733_k6.18.18_2026.09.23.zip`）。`dts/rk3588-ai-733.dts` 与 fnOS 能启动树节点级一致，差异只有 3 处且都写明理由（eMMC 200MHz、删 `wireless-wlan`、`pwm-fan status`）；两份基准必须对同一份产物都判过（`hardware-truth-gate.py` 双真值），不是只信一家。`linyueweia/ai` 的 vendor（Debian 提取）件降为旁证 —— vendor 件 model 自报 `rk3588-evb7-lp4-v10`，多处是原厂半截状态，按它拼出来的树**能编不能启动**。
+**基准（业主指定）= armbian 提取件** `refs/rk3588-ai-733-armbian.dtb`（`linyueweia/ai` 仓库里那台能跑起来的 armbian 系统）；**交叉校验 = 已在本板成功启动的第三方 fnOS 固件提取树** `refs/rk3588-ai-733-fnos-hardware-truth.dtb`（`fnnas_rockchip_ai-733_k6.18.18_2026.09.23.zip`）。`dts/rk3588-ai-733.dts` 与 fnOS 能启动树节点级一致，差异为 eMMC 200MHz、删 `wireless-wlan`、`pwm-fan status`，以及 2026-12-21 按原厂/armbian 硬件事实补回的 **ES8388 模拟音频**（`i2c7@11` 启用 + `simple-audio-card` 绑定 `i2s0_8ch`，主线 `es8328` 驱动匹配 `everest,es8388`/`everest,es8328`，四路 supply 取 RK806 `bd_pldo_reg2/reg4`）——能启动树把该 codec 留成 disabled/无声卡；两份基准必须对同一份产物都判过（`hardware-truth-gate.py` 双真值），不是只信一家。`linyueweia/ai` 的 vendor（Debian 提取）件降为旁证 —— vendor 件 model 自报 `rk3588-evb7-lp4-v10`，多处是原厂半截状态，按它拼出来的树**能编不能启动**。
 
 ### 2026-12-11 实机起不动的六条根因（按出现顺序）
 

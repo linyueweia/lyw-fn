@@ -30,7 +30,7 @@
  *     握手失败（FW failed to initialize），本树不再支持 WiFi；GG 线走 vendor
  *     6.1 内核+厂商固件才正常
  *   · USB OTG 口(fc000000) 写 dr_mode="otg"：厂商真件与官方 T6 同为 otg
- *   · IR（pwm11 remotectl）不移植 —— remotectl 是 Android BSP 厂商驱动，
+ *   · IR（pwm11 remotectl）改主线 gpio-ir-receiver（同引脚 GPIO3_PD5）—— remotectl 是 Android BSP 厂商驱动，
  *     unifreq 树没有；NAS 不用遥控
  *   · LCD/MIPI/触摸/摄像头全套厂商件不移植 —— 本板无屏无摄像头
  *   · vendor 平台件（wlan-platdata/ztl_upan_data/rockchip_suspend）不移植，
@@ -62,6 +62,16 @@
 	 * DTB 绝不携带 bootargs —— 见 refs/vendor-baseline 头部事故记录 */
 	chosen {
 		stdout-path = "serial2:1500000n8";
+	};
+
+	/* 板载红外接收（出厂 pwm11m3 引脚 GPIO3_PD5，厂商 remotectl-pwm 驱动
+	 * 不在飞牛 6.18 树；改用主线 gpio-ir-receiver 接同一引脚，按键码表由
+	 * rc-core/用户态 ir-keytable 按 NEC 用户码加载）。 */
+	ir_receiver: ir-receiver {
+		compatible = "gpio-ir-receiver";
+		gpios = <&gpio3 RK_PD5 GPIO_ACTIVE_LOW>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&ir_receiver_pins>;
 	};
 
 	adc_keys: adc-keys {
@@ -635,6 +645,12 @@
 };
 
 &pinctrl {
+	ir {
+		ir_receiver_pins: ir-receiver-pins {
+			rockchip,pins = <3 RK_PD5 RK_FUNC_GPIO &pcfg_pull_up>;
+		};
+	};
+
 	headphone {
 		hp_det: hp-det {
 			rockchip,pins = <1 RK_PD5 RK_FUNC_GPIO &pcfg_pull_none>;

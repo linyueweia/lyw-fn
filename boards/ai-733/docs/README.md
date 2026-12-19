@@ -8,13 +8,13 @@
 | DTB | `rk3588-ai-733.dtb`（飞牛树 `unifreq/linux-6.18.y` 现编） |
 | 载荷窗口 | 16 MiB（`[17408, 17408+16MiB)`，标准 A 自建 `u-boot-rockchip.bin` 注入） |
 | 成熟度 | 标准 |
-| 特有件 | MCU 关机 hook（"点关机变重启"的正解）、换盘身份（`[identity]` renew PARTUUID/fs UUID） |
+| 特有件 | MCU 关机 hook（"点关机变重启"的正解）、换盘身份（`[identity]` renew PARTUUID/fs UUID）、ES8388 模拟音频（`analog-sound` / es8328） |
 
 ## 本板目录
 
 | 位置 | 内容 |
 |---|---|
-| `dts/rk3588-ai-733.dts` | 板级 DTS 源（与"能启动"树节点级一致，3 处差异写明理由） |
+| `dts/rk3588-ai-733.dts` | 板级 DTS 源（与"能启动"树节点级一致；另按原厂/armbian 真值补回 ES8388 模拟音频：i2c7@11 + simple-audio-card，门禁按 board profile 断言） |
 | `assets/` | `board.json`、`ai733-mcu-poweroff`（关机断电 hook） |
 | `gates/dts-gate.sh` | DTB 硬门禁（唯一入口） |
 | `gates/hardware-truth-gate.py` | 双真值判据（armbian 提取件 + 已能启动的第三方 fnOS 树） |

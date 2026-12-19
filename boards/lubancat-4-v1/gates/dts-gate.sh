@@ -336,6 +336,11 @@ if have 'pwms = <0x[0-9a-f]* 0x00 0x1388 0x00>'; then
     fail "pwm-fan 的 pwms 回落成 0x1388=5000ns(200kHz)（2Pin 风扇 10% 也像满速）"
 fi
 
+node 'ir-receiver' | grep -q 'compatible = "gpio-ir-receiver"' \
+    && ok "红外接收 = gpio-ir-receiver（GPIO0_PC0 原厂 pwm7m0 脚）" \
+    || fail "缺 gpio-ir-receiver 红外节点"
+node 'ir-receiver' | grep -q 'gpios = ' && ok "红外 GPIO 在位" || fail "红外节点缺 gpios"
+
 # ---------- ⑪ /memory 不得出现 ----------
 if grep -q 'device_type = "memory"' "$DTS"; then
     fail "出现 /memory 节点（官方口径由 u-boot fdt_fixup_memory 注入）"

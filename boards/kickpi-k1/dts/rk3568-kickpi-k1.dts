@@ -797,20 +797,35 @@
 			reset-names = "rts", "rst-p";
 		};
 	};
+	/* 板载 RK809 模拟音频：i2s1_8ch <-> PMIC 内建 rk817-codec。
+	 * 厂商版是 rockchip,multicodecs-card（厂商声卡驱动，飞牛 6.18 树没有），
+	 * 主线 rk817_codec.c 以 platform 名 rk817-codec 由 mfd 子设备拉起，
+	 * 声卡侧按主线 simple-audio-card 绑定 rk809 PMIC 节点。 */
 	bd_rk809_sound: rk809-sound {
+		compatible = "simple-audio-card";
 		pinctrl-names = "default";
 		pinctrl-0 = <&bd_hp_det>;
-		rockchip,cpu = <&i2s1_8ch>;
-		spk-volume = <0x1e>;
-		rockchip,codec = <&bd_codec>;
-		hp-det-gpio = <&gpio1 0x1b 0x0>;
-		rockchip,card-name = "rockchip-rk809";
-		rockchip,format = "i2s";
-		hp-volume = <0x14>;
-		compatible = "rockchip,multicodecs-card";
+		simple-audio-card,name = "Analog RK809";
+		simple-audio-card,format = "i2s";
+		simple-audio-card,mclk-fs = <256>;
+		simple-audio-card,hp-det-gpios = <&gpio1 0x1b 0x0>;
+		simple-audio-card,widgets =
+			"Headphone", "Headphone",
+			"Speaker", "Speaker",
+			"Microphone", "Mic";
+		simple-audio-card,routing =
+			"Headphone", "HPOL",
+			"Headphone", "HPOR",
+			"Speaker", "SPKO",
+			"MICL", "Mic",
+			"MICR", "Mic";
 		status = "okay";
-		spk-det-gpio = <&gpio4 0x16 0x1>;
-		rockchip,mclk-fs = <0x100>;
+		simple-audio-card,cpu {
+			sound-dai = <&i2s1_8ch>;
+		};
+		simple-audio-card,codec {
+			sound-dai = <&bd_pmic>;
+		};
 	};
 	bd_rk_rga: rk_rga@fdeb0000 {
 		compatible = "rockchip,rga2";
@@ -1378,7 +1393,7 @@
 		vcc8-supply = <&bd_vcc3v3_sys>;
 		vcc9-supply = <&bd_vcc3v3_sys>;
 		bd_codec: codec {
-			#sound-dai-cells = <0x1>;
+			#sound-dai-cells = <0x0>;
 			assigned-clock-parents = <0xf 0x48 0xf 0x48>;
 			assigned-clock-rates = <0xbb8000>;
 			assigned-clocks = <&cru 0x1a3 &cru 0x1a6>;

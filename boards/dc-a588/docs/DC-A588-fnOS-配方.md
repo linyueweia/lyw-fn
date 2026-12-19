@@ -64,6 +64,7 @@ GPT：p1 BOOT ext4 @LBA65536 380MiB / p2 rootfs；uboot 区 = RKNS@0x8000 + FIT@
 | 8 | IR | pwm11 remotectl | **不移植** | remotectl 是 Android BSP 厂商驱动 |
 | 9 | LCD/MIPI/触摸/摄像头 | 大量厂商节点 | 不移植 | 本板无屏无摄像头 |
 | 10 | 音频 | rockchip,multicodecs-card（厂商驱动） | 主线 simple-audio-card + es8328 | 主线驱动匹配 everest,es8328 |
+| 10b | 红外 | rockchip,remotectl-pwm（Android BSP 驱动） | gpio-ir-receiver（GPIO3_PD5，原 pwm11m3） | 6.18 树无 remotectl；按键映射由 rc-core/ir-keytable 加载 |
 | 11 | USB | usbdrd3_0 host+extcon / usbhost3_0 | usb_host0/1/2_xhci 全 host | 主线标签；extcon 是厂商绑定 |
 | 12 | 电源域/OPP | rockchip,system-monitor | vngpu 自带 + pd_gpu/pd_npu | lz-d3588 同款 |
 | 13 | CAN0 | &can0 okay（can0m0，GPIO0_C0/C1） | **同，保留** | 真件 fea50000 okay；2026-11-30 移植复查时补入 |

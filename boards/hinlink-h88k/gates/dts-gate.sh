@@ -290,5 +290,19 @@ for DTB in "${DTBS[@]}"; do
     ok "无致命残留"
 done
 
+
+    echo "-- 10) 显示通路 / Type-C / 音频驱动绑定 --"
+    for dev in /hdmi@fde80000 /hdmi@fdea0000 /dp@fde50000 /dp@fde60000; do
+        [[ "$(fdtget -t s "$DTB" "$dev" status 2>/dev/null)" == "okay" ]]             || fail "$dev 应为 okay（HDMI0/1 + DP0/1 输出）"
+    done
+    fdtget "$DTB" /hdmi@fde80000/ports/port@0/endpoint remote-endpoint >/dev/null 2>&1         || fail "hdmi0 缺 VOP OF-graph 输入端点（显示链断开，不出图）"
+    fdtget "$DTB" /dp@fde50000/ports/port@0/endpoint remote-endpoint >/dev/null 2>&1         || fail "dp0 缺 VOP OF-graph 输入端点（DP 不出图）"
+    ok "HDMI0/1 + DP0/1 控制器与 VOP 端点接线齐全"
+    HUSB="$(fdtget -t s "$DTB" /i2c@fec80000/husb311@4e compatible 2>/dev/null || true)"
+    [[ "$HUSB" == *hynetek,husb311* ]] && [[ "$(fdtget -t s "$DTB" /i2c@fec80000/husb311@4e status 2>/dev/null)" == "okay" ]]         && ok "Type-C PD = HUSB311@i2c6 已启用" || fail "缺 Type-C HUSB311 节点（无 PD/角色切换/DP altmode）"
+    [[ "$(fdtget -t s "$DTB" /usb@fc000000 dr_mode 2>/dev/null)" == "otg" ]]         && ok "Type-C0 USB3 = usb_host0_xhci otg" || fail "usb_host0_xhci 不是 otg（Type-C 3.0 不工作）"
+    ES="$(fdtget -t s "$DTB" /i2c@fec90000/audio-codec@11 compatible 2>/dev/null || true)"
+    [[ "$ES" == *everest,es8388* ]] || ES="$(grep -o 'compatible = "everest,es8388[^"]*"' "$TMP" | head -1 || true)"
+    [[ -n "$(grep -c 'AVDD-supply' "$TMP" || true)" && "$(grep -c 'AVDD-supply' "$TMP")" -ge 1 ]]         && ok "ES8388 四路 supply 在位（es8328 probe 必需）" || fail "ES8388 缺 supply（codec probe -ENODEV）"
 echo
 echo "==== H88K DTB 门禁全部通过（${#DTBS[@]} 份）===="

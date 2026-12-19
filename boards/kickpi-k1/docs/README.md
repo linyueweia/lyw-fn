@@ -12,7 +12,7 @@
 | DTB | `rk3568-kickpi-k1.dtb`（飞牛树 `unifreq/linux-6.18.y` 现编） |
 | 载荷窗口 | 32 MiB（`[17408, 17408+32MiB)`，标准 A 自建 `u-boot-rockchip.bin` 注入） |
 | 成熟度 | 标准 |
-| 特有件 | 树外模块（`maxio` 双千兆 PHY + SWT6621S WiFi/BT）+ **OTA 自愈**（换内核后自动重编，否则网口/WiFi 消失） |
+| 特有件 | 树外模块（`maxio` 双千兆 PHY + SWT6621S WiFi/BT）+ **OTA 自愈**（换内核后自动重编，否则网口/WiFi 消失）；RK809 模拟声卡走主线 `simple-audio-card`（6.18 树无厂商 `multicodecs-card` 驱动） |
 
 ## 本板目录
 
