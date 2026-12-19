@@ -88,6 +88,7 @@ jobs:
           name: dtb-lubancat-4-v1
           path: out/lubancat-4-v1/*.dtb
           if-no-files-found: error
+          retention-days: 3
 
 
   # ── ②b U-Boot 矩阵（标准 A：仓内自建，RK3568 / RK3588 各一套）─────────
@@ -126,6 +127,7 @@ jobs:
             build/uboot/lubancat-4-v1/u-boot-rockchip.bin
             build/uboot/lubancat-4-v1/payload.json
           if-no-files-found: error
+          retention-days: 3
 
   build:
     name: 镜像构建（lubancat-4-v1）
@@ -178,44 +180,15 @@ jobs:
             out/lubancat-4-v1/SHA256SUMS
             out/lubancat-4-v1/image-manifest.json
           if-no-files-found: error
+          retention-days: 14
 
       # artifact 只是「这一次运行的临时产物」：要登录才能下、默认 90 天过期。
       # 实机验收要一个能直接点开的下载地址，所以过完自证就往 Release 发一份。
-      # tag 带 run_number：每次可追溯、互不覆盖（覆盖同名 release 等于把上一版
-      # 固件悄悄换掉，验收记录就对不上了）。用 runner 自带的 gh + GITHUB_TOKEN。
-      - name: 发布 Release（可下载固件）
+      # 每板固定一个滚动 tag（fnos-<板>-latest）：覆盖同名旧 release，并清掉本板
+      # 历史 fnos-<板>-r<N>，仓库常驻 Release 恰好 = 板数（每板 1 个）。
+      # 溯源信息（commit/run/校验和/更新时间）写进 release notes。
+      - name: 发布 Release（滚动覆盖，每板 1 个）
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: fnos-lubancat-4-v1-r${{ github.run_number }}
-          LABEL: ${{ inputs.base_tag }}
-        run: |
-          set -euo pipefail
-          NOTES="out/lubancat-4-v1/RELEASE-NOTES.md"
-          NAME="$(python3 common/board.py get lubancat-4-v1 name)"
-          LABELNAME="$(python3 common/board.py get lubancat-4-v1 base.label)"
-          {
-            echo "板 · ${NAME}（\`lubancat-4-v1\`）"
-            echo
-            echo "- 固件: \`fnos_Mainland-PE_arm_12_${LABELNAME}.img.xz\`"
-            echo "- 基镜像 tag: \`${LABEL}\`"
-            echo "- 产物 commit: \`${GITHUB_SHA}\`"
-            echo "- 产物来源: run [#${GITHUB_RUN_NUMBER}](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})"
-            echo
-            echo "## 校验"
-            echo '```'
-            cat "out/lubancat-4-v1/SHA256SUMS"
-            echo '```'
-            echo
-            echo "## 这个固件是什么"
-            echo "官方基镜像 + 三件替换（u-boot 载荷 / 板级 DTS+DTB / 引导 env）。"
-            echo "rootfs、内核、包源、OTA 通道全部是官方的。装配细节见 \`boards/lubancat-4-v1/docs/README.md\`。"
-            echo
-            echo "## 实机验收"
-            echo "- 串口 \`console=ttyS2,1500000\`"
-            echo "- 首启检查项见该板 \`docs/\` 下的验收单"
-          } > "$NOTES"
-          gh release create "$TAG" \
-            --title "${LABELNAME}（lubancat-4-v1）· run ${GITHUB_RUN_NUMBER}" \
-            --notes-file "$NOTES" \
-            out/lubancat-4-v1/*.img.xz out/lubancat-4-v1/SHA256SUMS out/lubancat-4-v1/image-manifest.json
-          echo "✓ 已发布 $TAG"
+          BASE_TAG: ${{ inputs.base_tag }}
+        run: bash common/publish-release.sh lubancat-4-v1

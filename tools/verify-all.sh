@@ -58,6 +58,7 @@ run "NPU 钉核判据负例自测"        python3 common/rknn-core-gate.py --sel
 run "root 入口提权判据自测"        python3 tools/root-entry-lint.py --selftest
 run "固件名一致性负例自测"        python3 tools/firmware-name-lint.py --selftest
 run "固件名与整合前一致"          python3 tools/firmware-name-lint.py
+run "Release 滚动发布负例自测"    bash common/publish-release.sh --selftest
 # 注入源的解析只许有 board.py 一份实现：assemble.sh 自己拼 "$BD/$src" 的话，
 # 校验侧认仓根共享件、执行侧找不到 —— gate 全绿而构建 FileNotFoundError（run #15/#16）
 run "注入源解析只有一份实现"      bash -c '! grep -q -- "--spec \"\$BD/" common/assemble.sh && grep -q "resolve-src" common/assemble.sh'
