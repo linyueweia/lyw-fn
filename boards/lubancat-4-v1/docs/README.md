@@ -30,11 +30,12 @@
 3. **mini PCIe = msata 模式**（用户要插 msata SSD）：`sata0` okay +
    `pcie2x1l2` disabled，成对断言。官方出厂是 PCIe 模式，这是本板与
    factory 真值唯一**有意**的行为差异，代价是不能再插 WiFi 网卡。
-4. **u-boot 载荷**：2026-12-17 实机纠正为 armbian 官方 LubanCat-4 主线
-   U-Boot（原野火 BSP 件执行飞牛 base 的 armbian boot.scr 必崩 SError，
-   串口实证见 `uboot/README.md`）。RKNS idblock + FIT，三魔数自证 +
-   实机启动到 fnOS login（无 SError），GPT/p1/p2 数据不动；野火件构造
-   留档在 `uboot/README.md` 下节。
+4. **u-boot 载荷（现行标准 A）**：统一由 `common/build-uboot.sh lubancat-4-v1`
+   仓内自建（主线 U-Boot v2026.04 + rkbin DDR/BL31 + binman，`generic-rk3588_defconfig`
+   + `uboot/` 片段），产出 `u-boot-rockchip.bin` 写入 `[17408, 16MiB)`，三魔数自证；
+   `uboot/` 只留配置与说明（零二进制）。历史记录：2026-12-17 实机曾用 armbian 官方
+   LubanCat-4 主线 U-Boot 切片修复野火 BSP 件的 SError（原野火件执行飞牛 base 的
+   armbian boot.scr 必崩），现由标准 A 自建件替代，实机验收需按 F8 复验。
 5. **风扇曲线 16C 起转 / 42C 全速**（用户口径）：temp_div=350 把真实
    16..42C 映射到飞牛 fancontrol 的 45..120C 感知区间（dc-a588 同款配方）。
    最低档 `start_speed` 由 100 下调为 **20**（2026-12-17 实机）：16.6C 时
@@ -99,25 +100,29 @@ dts/rk3588s-lubancat-4-v1.dts       板级设备树（树打底 + 板级差异 +
 dts/fnos-display.dtsi 显示/加速层（VOP + VOP IOMMU + HDMI0 + hdmi-connector + i2s5_8ch）
 assets/board.json     飞牛用户态板级配置（LED/风扇/NPU）
 gates/dts-gate.sh     DTB 硬门禁（唯一入口）
-uboot/defconfig.fragment        16MiB 载荷（构造+验证链见 uboot/README.md）
-uboot/SHA256SUMS
+uboot/               标准 A 自建 U-Boot 配置（defconfig.fragment + uboot.fragment + README/SHA256SUMS，零二进制）
 refs/                 官方真值件（dtb×2 + factory dts + boot.scr）
 refs/SHA256SUMS / README.md         四方考证与事实提取结论
 ```
+
+8. **ES8388 模拟音频补齐（2026-12-20，全量基线对齐）**：对照野火出厂 DTB 与出厂
+   Debian 镜像发现树内 `rk3588s-lubancat-4.dts` 只开了 HDMI 音频、**漏掉板载 ES8388**。
+   已按 simple-audio-card 补回：`i2c7@11` ES8388（`AVDD/DVDD/HPVDD/PVDD` 供电）、
+   `i2s0_8ch`（MCLK/LRCK/SCLK/SDI0/SDO0）、`analog-sound`（`hp_det` GPIO1_PB0、路由与控件）、
+   以及耳机线控三键 `headset-keys`（saradc ch4）。**待实机 `aplay`/`amixer` 验证**。
 
 ## 与骨架的差异
 
 - 无 `assets/*-set-mac.sh`（单网口，RK efuse 派生 MAC 由 u-boot 提供；
   若实机 MAC 漂移再补 set-mac —— 上板验收项）
 - 无树外模块（K1 式 OTA 自愈包不适用：JL2101 在 6.18 树内建）
-- 载荷是"构造件"而非"切片件"（官方 update.img 无现成盘前缀，按
-  parameter.txt 构造 GPT 前缀区 + 官方引导链拼装，全过程五步验证）
+- 载荷由标准 A 仓内自建 U-Boot 提供（不再有历史"构造切片件"）
 
 ## 实机验证状态（2026-12-17 更新）
 
 - **已上板验证成功**：TF 卡刷本板固件后从 TF 卡启动，串口 ttyS2 全程出 log，
-  U-Boot（armbian 主线）→ 内核 → fnOS systemd 全服务起来，到 `trim login:`，
-  无 SError。引导链 SError 崩溃已修复（见 `uboot/README.md` 取证）。
+  U-Boot（当时为 armbian 主线件）→ 内核 → fnOS systemd 全服务起来，到 `trim login:`，
+  无 SError。引导链 SError 崩溃已修复（历史取证记录；标准 A 自建 U-Boot 上线后需按 F8 复验）。
 - **加速器/显示修复已实机逐项验证**（TF 卡 fnOS，串口 + dmesg + debugfs）：
   - NPU：`nputop` 不再报 `failed to set domain ... val=0`，RKNPU 不再 `-110`，
     `rknpu` 正常 probe 并注册 `/dev/dri`；用板载 `librknnrt.so` + 现成

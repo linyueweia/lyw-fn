@@ -2,7 +2,7 @@
 #==========================================================================
 # 【一次性生成器，不参与装配】2026-10 对 dts/rk3568-lyt-t68m.dts 做过一次改造：
 #   把 NPU 子系统补成 SDK 血统（RK3568 官方 R5S 固件 DTB 的口径）。
-# 产物**已经落在** dts/rk3568-lyt-t68m.dts 里（判据：gates/verify-t68m-media-dts.sh
+# 产物**已经落在** dts/rk3568-lyt-t68m.dts 里（判据：gates/dts-gate.sh
 # 的 iommu 串与 nvmem-cells 条目、[gates].parity 的媒体簇对标）。
 #
 # 为什么从 hooks/ 挪到这里：

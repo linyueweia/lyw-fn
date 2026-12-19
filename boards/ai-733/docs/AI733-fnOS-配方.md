@@ -3,20 +3,30 @@
 ## 路线
 
 AI733 走**官方飞牛基镜像 + 三件替换**，rootfs / 包源 / 在线更新通道全部保持官方。
-U-Boot 不重编（DDR blob 闭源），而是把实机验证过的整段 loader 锁定为仓库权威件，再补飞牛引导变量：
+U-Boot 现按仓库**标准 A**仓内自建：主线 `v2026.04` + rkbin（DDR/BL31）+ binman，
+每板用 `generic-rk3588_defconfig` + `uboot/` 配置片段构建 `u-boot-rockchip.bin`（零预构建二进制）。
+装配仍只替换三件：
 
 | 件 | 位置 | 来源 |
 |---|---|---|
-| 飞牛专用 u-boot 载荷 | `[17408B, 16MiB)` | `uboot/defconfig.fragment` 解压得到（AI733 实机验证件）；`tools/make-uboot-payload.sh` + `gates/uboot-payload-gate.py` 校验 |
+| 飞牛专用 u-boot 载荷 | `[17408B, 16MiB)` | 标准 A 仓内自建：`common/build-uboot.sh ai-733` 产 `u-boot-rockchip.bin`（配置见 `uboot/README.md`，`tools/uboot-lint.py` + `image-gate.sh` 校验） |
 | 板级 DTB | p1 `/dtb/rockchip/rk3588-ai-733.dtb` | `unifreq/linux-6.18.y` 官方飞牛内核树编译 |
 | fnEnv.txt | p1 `/fnEnv.txt` | 官方键 + `soc=rk3588` + `kernelfile` + `fdtfile`，无 `initrdfile` |
 
 禁止把 vendor 6.1 的 DTB 直接塞给飞牛 6.18：IOMMU / 时钟 / GPU 绑定串不同。
-本仓 DTS 按主线骨架 include `rk3588-vngpu.dtsi` + `rk3588-vgnpu-supply.dtsi`。
+本仓 DTS 已按标准 B 改为源码形态（`#include "rk3588.dtsi"` + 只写差异，全量覆盖 GPU/NPU/VPU/RGA/JPEG/AV1/crypto 等加速器与全部外设）。
 
-## U-Boot 专用化与引导链（上电 0 字节的根因）
+## U-Boot 与引导链
 
-**为什么旧镜像上电串口一个字节都没有**：旧仓 `uboot/` 下的 idbloader.img + u-boot.itb 是 ROCK 5 ITX / Armbian 2026.04 件：
+**当前实现（标准 A）**：`common/build-uboot.sh ai-733` 使用主线 U-Boot `v2026.04` + rkbin
+（`rk3588_ddr_lp4_2112MHz_lp5_2400MHz_v1.24.bin` / `rk3588_bl31_v1.56.elf`）+ binman，
+叠加 `generic-rk3588_defconfig` 与 `uboot/` 下 fragment，产出 `u-boot-rockchip.bin` 注入 `[17408, 16MiB)`。
+引导 env 与 boot.scr 契约仍由 `common/p1-contract.sh` 现场反查，`soc=rk3588` 必须显式写入 `fnEnv.txt`（见下文）。
+`uboot/` 目录不再存放任何预构建二进制。
+
+### 历史记录：旧预构建载荷时代的根因（2026-12-11 旧方案）
+
+**为什么当时旧镜像上电串口一个字节都没有**：旧仓 `uboot/` 下的 idbloader.img + u-boot.itb 是 ROCK 5 ITX / Armbian 2026.04 件：
 
 ```
 DDR b8ce94f14b ... fwver: v1.20      → ddr-v1.20-b8ce94f14b
@@ -34,7 +44,9 @@ DDR 9fa84341ce typ 24/09/06-09:51:11,fwver: v1.18
 U-Boot SPL 2017.09_armbian-2017.09-S6c80-Pac12-Hedea-V2618
 ```
 
-取自 `iNextOSA_26.2.1_Ai-733_trixie_vendor_6.1.115_minimal.img`，整段切 `[17408, 16MiB)` 得到 `uboot/defconfig.fragment`（gzip 768931 B，解压 16759808 B，sha `f5ef1b748d0b34af…`）。旧错误件整段切片 sha `8a5bb3cd0f14fbdf…` 已登记为反例黑名单。
+历史上曾取自 `iNextOSA_26.2.1_Ai-733_trixie_vendor_6.1.115_minimal.img` 整段切片作为载荷
+（旧 `uboot/defconfig.fragment` 已是二进制切片；**标准 A 之后该目录改为纯文本 U-Boot 配置片段，不含二进制**）。
+上述旧件指纹仅作历史取证记录。
 
 **第二处坑：引导环境**。该 vendor U-Boot 默认环境是：
 
@@ -119,9 +131,10 @@ python3 -c "import fcntl,os;fd=os.open('/dev/i2c-4',os.O_RDWR);fcntl.ioctl(fd,0x
 ## 门禁
 
 1. DTB 由官方飞牛内核树编译，model / compatible / GMAC disabled 硬断言。
-2. `gates/dts-gate.sh`（原 `verify-ai733-dts.sh`）：身份、控制台、挂根、网口真值、WiFi、PCIe、SATA、MCU、存储、USB、GPU/NPU、**tsadc/风扇/RTC 32k** 全量检查；并反断言私有无驱动节点不得夹带（**MCU 节点禁止出现 Debian 的 `wdt_*`/`ir_pwr_code*`/`mcu,system-power-controller`**）。
+2. `gates/dts-gate.sh`（`--selftest` 负例自测）：身份、控制台、挂根、网口真值、WiFi、PCIe、SATA、MCU、存储、USB、GPU/NPU、**tsadc/风扇/RTC 32k** 全量检查；并反断言私有无驱动节点不得夹带（**MCU 节点禁止出现 Debian 的 `wdt_*`/`ir_pwr_code*`/`mcu,system-power-controller`**）。
 3. `common/probe-accel-of-match.sh`：拿基镜像内飞牛内核模块的 of_match 串交叉验证 GPU/NPU；并对 DTB 已使能的板级功能做**模块存在性硬门禁**（`rockchip_thermal.ko` / `pwm_fan.ko` / `rtc-pcf8563.ko` 缺一即红）。
-4. `gates/uboot-payload-gate.py`（**单点源**，被载荷生成与镜像自证共用）：长度 / RKNS / FIT / 权威 sha / 反例黑名单 / DDR v1.18 + SPL 2017.09 在 DDR 段 / 无 DDR v1.20 与 2026.04 特征 / `radxa,rock-5-itx` 仅 FIT 后 1 处 / 默认环境具备飞牛 boot.scr 契约；`--self-test` 带 9 组负例。
+4. 标准 A 载荷判据：`tools/uboot-lint.py`（契约/版本/零预构建二进制）+ `common/build-uboot.sh` 产物魔数（`RKNS@0x8000`/`FIT@0x800000`）+ `common/image-gate.sh` 窗口逐字节。
+   `gates/uboot-payload-gate.py` 为旧切片时代的历史门禁（留档取证，不再参与当前流程）。
 5. `common/image-gate.sh`：GPT、RKNS、FIT、u-boot 载荷逐字节 + 身份硬门禁、p1 DTB 与编译产物一致、fnEnv（`soc=rk3588` + `rootdev=UUID=<p2 实盘>` + `rootfstype` + fdtfile + kernelfile）、boot.scr **uImage 双 CRC**、p2 rootfs、fstab UUID、**MCU 断电 hook（在位/可执行/厂商实证帧/reboot 排除/语法）**；并断言 p2 fs UUID / p1 p2 PARTUUID 全部脱离基镜像、p1 无旧 UUID 残留。
 
 ## 产物

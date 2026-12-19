@@ -240,8 +240,8 @@ def problems(bid, root=None):
 
     # ── 成熟度标记：legacy 板允许偏离标准范式，但必须写明偏离清单 ──────
     # 「标准范式」以 dc-a588（原 GF 仓）为基线：三件套 + 板级精简 DTS + 契约 + hooks。
-    # 起点仓（lyt-t68m）是完整 dump DTS + 整链材料时代的东西 —— 允许存在，
-    # 但必须挂 legacy 标记并给出待对齐清单，否则下一个人会把它当模板抄。
+    # legacy 是历史兼容能力（当前七板均已是标准板、无人使用）——若将来真有临时偏离，
+    # 必须挂 legacy 标记并给出整改清单，否则下一个人会把它当模板抄。
     meta = c.get("meta") or {}
     if meta.get("legacy"):
         notes = meta.get("legacy_notes", "")
@@ -268,7 +268,7 @@ def problems(bid, root=None):
 
     # ── NPU 钉核：板级差异只有一个字段，且必须与 DTB 形态一致（另由 rknn gate 复核）──
     # 框架要求显式表态（2026-12-12）：有 → core_mask；没有 → omit_reason。
-    # 沉默 = 跳过，跳过 ≠ 通过 —— 五块板里三块有钉核、两块没有，读者无从分辨
+    # 沉默 = 跳过，跳过 ≠ 通过 —— 七块板里有钉核的与单核不钉的并存，读者无从分辨
     # 「不需要」与「忘了写」。
     rk = c.get("rknn")
     if rk is not None:

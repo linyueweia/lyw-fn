@@ -87,7 +87,7 @@ model_name = "LYT T68M"
 require = ["led"]
 # LED 段有 DTB 铁证（/leds/power 与 /leds/state 都带 label，sysfs 名取 label）；
 # 风扇段**仍然不写**：起转/全速温度点要实机测温，编数字等于把猜的值伪装成事实
-# （见 docs/待对齐.md 的 S8）。
+# （docs/待对齐.md 保留为历史记录）。
 led = [{ name = "POWER-LED", sysfs = "green:power", trigger = "default-on" },
        { name = "STATE-LED", sysfs = "red:state", trigger = "heartbeat" }]
 

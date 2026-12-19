@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """framework-lint.py —— 「标准板骨架」判据
 
-这个仓的目的不是"把五块板合到一起"，而是**把飞牛适配固化成一副骨架**：
+这个仓的目的不是"把七块板合到一起"，而是**把飞牛适配固化成一副骨架**：
 以后来一块新板，照骨架填事实表就能出固件，不需要读别人的板目录去猜该写什么。
 所以判据要判的不是"某块板能不能编"，而是**每块板长得是不是同一副样子**。
 
@@ -33,7 +33,7 @@
 用法：
   python3 tools/framework-lint.py             # 判全仓
   python3 tools/framework-lint.py --selftest  # 判据自测（假仓 8 例）
-  python3 tools/framework-lint.py --matrix    # 打印五板达标矩阵（贴进文档用）
+  python3 tools/framework-lint.py --matrix    # 打印七板达标矩阵（贴进文档用）
 """
 from __future__ import annotations
 

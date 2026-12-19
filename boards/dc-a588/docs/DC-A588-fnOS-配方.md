@@ -19,15 +19,15 @@ GPT：p1 BOOT ext4 @LBA65536 380MiB / p2 rootfs；uboot 区 = RKNS@0x8000 + FIT@
 
 | # | 件 | 位置 | 做法 |
 |---|---|---|---|
-| 1 | u-boot 载荷 | 镜像 [17408B, 16MiB) | uboot/defconfig.fragment（r35 固件引导块） |
+| 1 | u-boot 载荷 | 镜像 [17408B, 16MiB) | 标准 A 仓内自建：主线 U-Boot v2026.04 + rkbin（`common/build-uboot.sh dc-a588` 产 `u-boot-rockchip.bin`，配置在 `uboot/`） |
 | 2 | 板级 DTB | p1 /dtb/rockchip/rk3588-dc-a588.dtb | 本仓 CI 编译产物 |
 | 3 | fnEnv.txt | p1 /fnEnv.txt | 官方键 + kernelfile + fdtfile；无 initrdfile |
 
 - 17408B 起点 = LBA34（GPT 分区项区结束处），注入不碰母本分区表。
 - 16MiB 止点 = r35 FAT boot 分区起点，idbloader+FIT 完整覆盖
   （r35 布局：RKNS@0x8000 / FIT@0x800000 / FAT@16MiB）。
-- r35 引导块是 DC-A588 **实机验证过 DDR 初始化** 的唯一 u-boot；
-  distro_bootcmd 能力已核对（boot.scr/booti/ext4/efi/GPT/boot_targets 字符串在位）。
+- 历史说明（2026-12-20 前）：早期版本使用 r35 固件引导块切片；现已统一为**标准 A 仓内自建 U-Boot**
+  （主线 v2026.04 + rkbin DDR/BL31 + binman），不再存放任何预构建载荷二进制；配置与构建方式见 `uboot/README.md`。
 - fnEnv 无 initrdfile —— 官方就是无 initrd 启动，别往上塞。
 
 ## 二、内核树与 DTB
@@ -131,8 +131,9 @@ hk 历史事故：内联副本与 assets 并存 → CI 落地缺段 → 服务�
 | GF run#6 | GF | 镜像自证第 4 步 | 自证脚本 btrfs 魔数偏移读错：`_BHRfS_M` 在分区起点 +65536 **+64**（superblock = csum32+fsid16+bytenr8+flags8 后才是 magic），且魔数是 8 字节不是 7 字节 | 按 +65600 读 8 字节比对 `_BHRfS_M`（本地 mkfs.btrfs 实测） |
 | GF run#3/#5 | GF | 装配 p1 挂载 | step2 注入 u-boot 后误加 `truncate` 把整盘削到 16MiB → GPT 备份表丢失 | 删 truncate + 尺寸不变断言（55cd159 已修，hk 标准脚本本无此行） |
 
-另：u-boot 载荷窗口 [17408B, 16MiB) 需精确填满（16759808 B），strict 校验
-（hk 同款：不足即 fail）首跑即抓到旧文件短 110KB，已补零并更新 SHA256SUMS。
+> 历史记录：预构建载荷时代窗口 [17408B, 16MiB) 需精确填满（16759808 B）；
+> 标准 A 之后由 `common/build-uboot.sh` 产出 `u-boot-rockchip.bin` 并校验窗口魔数
+> （`RKNS@0x8000` / `FIT@0x800000`），`common/image-gate.sh` 逐字节核对。
 
 **装配 IO 已回归 hk 原样**（2026-11-30 20:3x）：run#9 用 debugfs 离线写 p1 已成功
 出包（step9 装配 / step10 自证全绿），但那是 run#3 误判（把 truncate 事故当成

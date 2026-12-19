@@ -43,6 +43,8 @@ afptool / U-Boot rkcommon 的开源格式定义）→ boot.img（ext4，128MiB�
 
 ## 边界（诚实标注）
 
-- static 全量核对不能替代实机启动 —— 本板尚未上板（verified=false）
+- static 全量核对不能替代实机启动 —— 本板已于 2026-12-17 TF 卡实机启动到 `trim login:`
+  （详见 `docs/README.md`「实机验证状态」）；2026-12-20 新增的 ES8388 音频/线控键与标准 A
+  U-Boot 仍需按 F8 复验并回写。
 - WiFi：本板无板载 WiFi（仅 mini PCIe 可选模块）；mini PCIe 通道已按用户
   口径配成 msata，插 WiFi 网卡与 msata SSD 互斥（combphy0_ps 二选一）

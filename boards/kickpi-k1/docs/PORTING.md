@@ -1,5 +1,15 @@
 # KICKPI K1 (RK3568B2) → 飞牛 fnOS 移植指南
 
+> **历史文档状态说明（2026-12-20 更新）**：本文记录 2026-10 首次移植与踩坑过程。
+> 其中点名旧仓根目录脚本（`build-k1-fnos.sh` 等）的段落是历史记录；现行构建统一走 `lyw-fn`
+> 共享层，当前结构、标准 A/B 口径与有效门禁以 `docs/README.md` / `docs/REPO-MAP.md` 为准：
+> - DTS 已改为**标准 B 源码形态**（`#include "rk3568.dtsi"` + 加速器 dtsi，全量覆盖内核树），
+>   不再是"自包含展开式、无 include"；
+> - U-Boot 已改为**标准 A 仓内自建**（主线 v2026.04 + rkbin + binman，`common/build-uboot.sh`），
+>   不再使用旧仓的 2025.10/iStoreOS 引导件切片；
+> - `build-k1-fnos.sh` / `build-dtb.sh` / `build-modules.sh` / `verify-fnos-bootchain.sh`
+>   的职责分别由 `common/assemble.sh` / `common/build-dtb.sh` / `hooks/build-modules.sh` /
+>   `gates/bootchain.sh` + `common/image-gate.sh` 承担。
 > 本文是 2026-10-12 全程适配的**在案总记录**：流程、每一个坑的根因与修复、验收判据。
 > 下次给这台设备适配新系统（或给同方案 RK3568 板适配），照 §0 清单顺序走即可，
 > 坑全部已有固化修复与 CI 门禁，不应再踩第二遍。
@@ -11,11 +21,12 @@
 
 1. **材料**：飞牛官方基础底包 `fnnas-official-arm64-image_rockchip.img.gz`（唯一基线）；
    对照物只认官方三镜像（Debian11 / Ubuntu20.04 / Android13.0，桌面上）——Armbian 非官方仅参考。
-2. **DT**：以官方 6.1 SDK `rk3568-kickpi-eth-gmac0/1.dtsi` + 官方 5.10 DTB + 实机 dump 三方对照出
-   `dts/rk3568-kickpi-k1.dts`（本仓库已维护成手改成品）。改 dts 必须同步重编 dist（§3 网口判据、
-   `gates/static.sh` 会拦）。
-3. **u-boot**：**不要自编**。恒用基镜像自带（v1.23 与本板 eMMC 原厂同哈希；自建 v1.26 SPL 阶段即断）。
-4. **装配**：`build-k1-fnos.sh`（基镜像 + DTB + 模块 + 固件），引导走官方 boot.scr `part uuid`。
+2. **DT**：以官方 6.1 SDK `rk3568-kickpi-eth-gmac0/1.dtsi` + 官方 5.10 DTB + 实机 dump 三方对照出板级事实；
+   现行 `dts/rk3568-kickpi-k1.dts` 已按**标准 B** 改为源码形态（include `rk3568.dtsi` + `rk3568-ip.dtsi`），
+   全量覆盖与媒体簇对标由 `common/build-dtb.sh` + `tools/dts-coverage.py` 自动判。
+3. **u-boot**：现行统一为**标准 A 仓内自建**（主线 v2026.04 + rkbin DDR/BL31 + binman，
+   `bash common/build-uboot.sh kickpi-k1`）；旧仓 2025.10/iStoreOS 切片方案已退出（历史记录见下文）。
+4. **装配**：`common/assemble.sh kickpi-k1`（共享装配器，读 `board.toml`），引导走官方 boot.scr `part uuid`。
 5. **板级模块**：maxio（网口 PHY，硬依赖）按基镜像 header 现编 + 三层自愈；WiFi 用官方内核自带三件套。
 6. **门禁**：本地跑 `gates/static.sh`（内含 `verify-k1-net-dts.sh` 网口门禁 +
    `verify-k1-media-dts.sh` 媒体门禁）再推；CI 全绿才算完。
@@ -31,15 +42,14 @@
 | 内存 | LPDDR4 **1560 MHz**（freq_0=0x618） | 实机 |
 | 启动介质 | TF=`mmcblk1` 启动；eMMC=`mmcblk0` | 实机 |
 | 双网口 | `end0`=fe2a0000.gmac0、`end1`=fe010000.gmac1，PHY **Maxio MAE0621A**（phy_id 0x7b744411，RGMII） | 实机+三方对照 |
-| u-boot | `uboot/defconfig.fragment` = **lyw-ki 仓构建的 K1 iStoreOS 引导件**（U-Boot 2025.10-OpenWrt-r33609，**DDR v1.23-03ea844c5d** = 本板 eMMC 原厂同版本；`boot_targets` 本就 mmc 优先；含 `fdt_fixup_memory`），注入载荷区 [17408,32MiB) | 2026-10-26/27 三仓统一 |
+| u-boot | **标准 A 仓内自建**：主线 U-Boot `v2026.04` + rkbin（`rk3568_ddr_1560MHz_v1.26.bin` / `rk3568_bl31_v1.46.elf`），`generic-rk3568_defconfig` + `uboot/` fragment，产物 `u-boot-rockchip.bin` 注入 `[17408, 32MiB)`（旧仓 2025.10/iStoreOS 切片已退出） | 2026-12-20 标准化 |
 | 基镜像 | `linyueweia/fnnas-base-images` latest（当前 v1.1.0）；分区 BOOT(ext4, 65536s 起) + rootfs(btrfs)；内核从基镜像取（v1.1.0 = `6.18.18.c1145-trim`；社区包 `6.18.18-trim` 后缀不同=vermagic 不同） | CI 实测 |
 | WiFi/BT | seekwave SWT6621S（SDIO）；驱动**飞牛内核不带**，四件（maxio + WiFi/BT 三件）由本仓源码随镜像下发 + OTA 自愈重编 | 2026-10-27 实机 |
 | NPU | rknpu，`/dev/dri/card1`（root:video 660），推理须 root（fnOS ai_manager 本为 root） | |
 
-**三条基线决策（有实测背书，勿翻案）**：
-- **u-boot 用「自建 iStoreOS 仓构建的引导件」**：`uboot/defconfig.fragment`（lyw-ki 仓 iStoreOS
-  构建件前 32MiB）。自己编的 radxa 2023.10 那对在 SPL 阶段就断（电源灯亮、系统灯不亮），
-  飞牛官方 2026.04-TRIM 也跑不完全链路；iStoreOS 件是**实机验证过**的那份（ddr-v1.23 + mmc 优先）。
+**三条基线决策（有实测背书）**：
+- **u-boot 现行按标准 A 仓内自建**（主线 v2026.04 + rkbin + binman）：旧仓验证过 iStoreOS 2025.10 切片，
+  但标准统一后由通用 `generic-rk3568_defconfig` + 本板 fragment 构建；实机验收按标准流程 F8 回写（历史记录保留在下文）。
 - **对照只认官方件**：Armbian 是"没成功的系统"，当权威会带偏；同 SoC 媒体簇只认官方 R5S 固件那句 DTB。
 - **内核不钉死**：板级能力靠模块自愈（§6），在线更新必须还能用。
 

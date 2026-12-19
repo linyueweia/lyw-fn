@@ -1,5 +1,11 @@
-# KICKPI K1 × 飞牛 适配故障复盘（2026-10-12）
+# KICKPI K1 × 飞牛 适配故障复盘（2026-10-12 · 历史存档）
 
+> **历史文档说明（2026-12-20）**：本文是当时适配过程与故障取证的原始记录，保留原文不改写；
+> 文中出现的旧仓脚本路径（如 `build-k1-fnos.sh`、`verify-fnos-bootchain.sh`）现由 `common/`
+> 共享层与 `gates/bootchain.sh` 承担。当前标准 A/B 口径、有效门禁与文档结构以
+> `docs/README.md` / `docs/REPO-MAP.md` 为准（DTS 已为源码形态 include 内核树，U-Boot 已为
+> 标准 A 自建，`board.json` 已配置）。
+>
 > 本文记录当天全部问题、取证过程、根因与修复，供日后复现排查。所有结论都来自
 > 串口日志 / RKDevTool 日志 / TF 卡直读 / 官方基镜像逐字节比对，不是推理。
 
@@ -362,7 +368,7 @@ root 跑 img2vec_medium.rk3568.rknn：
   `extlinux/extlinux.conf` 必须不存在，否则构建失败。
 - 回退旧内核：改 `fnEnv.txt` 的 `kernelfile=/vmlinuz-<旧内核>`（官方键，boot.cmd 认）。
 - 硬回退材料保留在 `extlinux/extlinux.conf.k1-static`（改回 `extlinux.conf` 即切静态链路）。
-- ⚠ **boot.scr 链路尚未在 K1 实机跑通**（此前实测走的是 extlinux），刷完必须串口验收。
+- ⚠ **（历史）boot.scr 链路当时尚未在 K1 实机跑通**（此前实测走的是 extlinux）；现已统一走官方 boot.scr + fnEnv，当前验收状态见 `docs/README.md`。
 
 ---
 

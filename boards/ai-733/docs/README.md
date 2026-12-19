@@ -6,7 +6,7 @@
 |---|---|
 | SoC | RK3588 |
 | DTB | `rk3588-ai-733.dtb`（飞牛树 `unifreq/linux-6.18.y` 现编） |
-| 载荷窗口 | 16 MiB（`[17408, 17408+16MiB)`，gzip 件解压后注入） |
+| 载荷窗口 | 16 MiB（`[17408, 17408+16MiB)`，标准 A 自建 `u-boot-rockchip.bin` 注入） |
 | 成熟度 | 标准 |
 | 特有件 | MCU 关机 hook（"点关机变重启"的正解）、换盘身份（`[identity]` renew PARTUUID/fs UUID） |
 
@@ -18,13 +18,13 @@
 | `assets/` | `board.json`、`ai733-mcu-poweroff`（关机断电 hook） |
 | `gates/dts-gate.sh` | DTB 硬门禁（唯一入口） |
 | `gates/hardware-truth-gate.py` | 双真值判据（armbian 提取件 + 已能启动的第三方 fnOS 树） |
-| `gates/uboot-payload-gate.py` | 载荷形态判据（魔数 / 窗口） |
+| `gates/uboot-payload-gate.py` | 历史载荷切片门禁（标准 A 后不再参与装配/镜像流程，仅作取证留档） |
 | `refs/` | 三份 DTS/DTB 参照（armbian / fnOS 硬件真值 / vendor）+ `fnos-boot/` 引导真件 |
-| `uboot/defconfig.fragment` | 仓内 u-boot 载荷（idbloader + FIT，产地与指纹见 `uboot/README.md`） |
+| `uboot/` | 标准 A 自建 U-Boot 配置（`defconfig.fragment` + `uboot.fragment` + README/SHA256SUMS，零二进制） |
 | `docs/AI733-fnOS-配方.md` | 实机配方 |
 
 ## 与标准骨架的差异
 
 | 差异 | 说明 |
 |---|---|
-| `[identity]` / `[env].identity_set` / `[env].kernel_name` 只在本板出现 | 换盘身份是**本板先做出来**的能力（两个同 UUID 系统会互相抢盘）。其余四块板没有这项需求，属于事实差异，不是骨架偏离；将来谁需要，照本板写法加即可 |
+| `[identity]` / `[env].identity_set` / `[env].kernel_name` 只在本板出现 | 换盘身份是**本板先做出来**的能力（两个同 UUID 系统会互相抢盘）。其余六块板没有这项需求，属于事实差异，不是骨架偏离；将来谁需要，照本板写法加即可 |

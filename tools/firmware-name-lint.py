@@ -161,7 +161,7 @@ def main(argv):
         print("\n%d 处固件名与整合前不一致（用户拿到手会认不出是同一块板）" % len(errs),
               file=sys.stderr)
         return 1
-    print("\n✅ 五板固件名与整合前一致（%d 块）" % len(notes))
+    print("\n✅ 全部板固件名与整合前一致（%d 块）" % len(notes))
     return 0
 
 

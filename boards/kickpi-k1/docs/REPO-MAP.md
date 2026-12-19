@@ -1,85 +1,55 @@
-# 仓库导览（lyw-kf）—— 每个文件一行说明
+# 仓库导览（`boards/kickpi-k1/`）—— 每个文件一行说明
 
-> 目的：换人/换机接手时，先看这张表就知道"哪个文件是干什么的、被谁消费、能不能改"。
-> 2026-10-27 整理：删除第二套模块自愈链（kickpi-k1-build-modules.sh（已删）、`/usr/src/kickpi-k1/`、
-> 构建期 git clone 上游），自愈逻辑全仓只保留一套；新增官方 R5S 对标门禁与引导参数硬门禁。
+> 本板已并入统一框架 `lyw-fn`：旧仓根目录的 `build-k1-fnos.sh` 等脚本职责已由
+> `common/` 共享层（`build-dtb.sh` / `build-uboot.sh` / `assemble.sh` / `image-gate.sh`）
+> 承担；本板只保留板级事实、资产与判据。历史文档中出现的旧脚本名仅作取证记录。
 
-## 一、交付入口（根目录，人直接跑）
+## 一、契约与入口
 
-| 文件 | 作用 | 谁消费 | 可改？ |
-|---|---|---|---|
-| `build-k1-fnos.sh` | **镜像装配**：复制基镜像 → 注入 U-Boot 载荷 → 注入 DTB → 改 fnEnv（fdtfile/extraargs）→ 写 kernelfile/CMA 硬门禁 → rootfs 注入模块/固件/OTA 素材 → depmod → OS 层修复 → 产物校验 → xz + SHA256SUMS | 人 / CI 第 12 步 | 改判据要同步 §门禁三层 |
-| `build-dtb.sh` | 在**飞牛内核树**（unifreq/linux-6.18.y）里编 `dts/` 的板级 DTS + SoC 一致性提示 + 权威判据（compatible 在树内有没有驱动引用） | 人 / CI（两条流水线都跑） | 可 |
-| `build-modules.sh` | 用**基镜像自带 header** 交叉编 4 个树外模块（maxio + SWT6621S 三件），vermagic 硬闸 | 人 / CI 第 8 步 | 可 |
-| `verify-fnos-bootchain.sh` | **六环引导链验证**（镜像侧）：DDR/U-Boot/DTB/引导配置/安卓劫持/飞牛特需项；含 CMA=256M、kernelfile 形态、OTA 自愈产物的硬断言 | 人 / CI 第 13 步 | 可（判据加严优先） |
-| `README.md` | 结论 + 取证 + 用法 + 已知限制 | 人 | 可 |
-| `PORTING.md` | 移植指南（基线事实 / 14 条踩坑总表 / 网口五层 / 启动链 / 装配 / 门禁 / 验收清单） | 人 | 可 |
-| `TROUBLESHOOTING.md` | 故障复盘（串口原文 / 时间线 / 取证链 / 根因 / 修复） | 人 | 可（历史记录只补注不改写） |
+| 文件 | 作用 | 谁消费 |
+|---|---|---|
+| `board.toml` | 板级唯一真源（身份 / 基镜像 / DTB / 内核 / U-Boot / env / mask / hooks / gates） | `common/board.py`、`common/*.sh` |
+| `uboot/{defconfig.fragment,uboot.fragment,README.md,SHA256SUMS}` | 标准 A 自建 U-Boot 源码配置（零预编译二进制） | `common/build-uboot.sh kickpi-k1` |
+| `assets/board.json` | 飞牛用户态板级配置（model + LED `work-led`） | 镜像装配、`board-json-check` / `led-gate` |
 
 ## 二、设备树
 
-| 文件 | 作用 | 谁消费 | 可改？ |
-|---|---|---|---|
-| `dts/rk3568-kickpi-k1.dts` | 板级 DTS 源（自包含展开式，无 #include；媒体簇已对标官方 R5S） | `build-dtb.sh`、`verify-repo-static.sh` | 改完必须让 CI 重编 `dist/` |
-| `refs/rk3568-kickpi-k1.dtb` | **产物**：树内现编的 DTB（CI「只编 DTB」工作流自动回提交，不许手改） | `build-k1-fnos.sh`、全部 DT 门禁 | 手改无效，会被"dist 与 dts 现编逐字节一致"拦下 |
-| `refs/rk3568-nanopi-r5s-official.dtb` | **官方 R5S 参照件**（飞牛官方 R5S 固件里那份，sha256 `95d4f336…`），媒体簇对标基准 | 契约 `[gates].parity`（`common/build-dtb.sh`） | 不要动 |
-| `dts/r5s-media-allowlist.txt` | 媒体簇对标**例外清单**（每条例外必须写理由与实机证据） | 契约 `[gates].parity`（`common/build-dtb.sh`） | 只能新增有证据的条目 |
+| 文件 | 作用 |
+|---|---|
+| `dts/rk3568-kickpi-k1.dts` | 板级 DTS 源（标准 B：include `rk3568.dtsi` + `rk3568-ip.dtsi`，只写差异） |
+| `dts/r5s-media-allowlist.txt` | 媒体簇对标例外清单（每条例外须写理由与实机证据） |
+| `refs/rk3568-kickpi-k1.dtb` | 参照产物（只对照，不参与装配；来源见 `refs/README.md`） |
+| `refs/rk3568-nanopi-r5s-official.dtb` | 飞牛官方 R5S 参照件，契约 `[gates].parity` 的基准 |
 
 ## 三、模块与素材
 
-| 文件 | 作用 | 谁消费 | 可改？ |
-|---|---|---|---|
-| `modules/src/maxio.c` | Maxio MAE0621A PHY 驱动源（树外自建版，绕开新版 LED API） | `build-modules.sh`、`build-k1-fnos.sh`（下发到镜像） | 慎改（改了三处一起编） |
-| `modules/src/BUILD-RECIPE.md` | maxio.ko 构建配方与已知坑 | 人 | 可 |
-| `modules/src/WIFI-SRC-ORIGIN.txt` | `wifi-src.tar.gz` 的来源与重新生成步骤（provenance） | 人 | 可 |
-| `modules/wifi-src.tar.gz` | SWT6621S 整棵源码（已打本仓 6.18 补丁），随镜像下发供设备端重编 | `build-modules.sh`、`build-k1-fnos.sh` | 只能按 ORIGIN 说明重新生成 |
-| `modules/ota/modules-ensure.sh` | **唯一**的板级模块编译实现（maxio + WiFi/BT 三件；可传内核 release；只编不加载；失败不阻塞开机） | 镜像内 systemd 单元 / postinst 钩子 | 可 |
-| `modules/ota/kickpi-k1-modules-ensure.service` | 开机补编单元（`Before=kickpi-k1-modules.service`） | 镜像 | 可 |
-| `modules/firmware/SWT6621S_*`（15 个） | 实机原厂 WiFi 射频校准固件 | `build-k1-fnos.sh`（双路径注入） | 不要动 |
-| `patches/wifi-6.18-port.patch` | SWT6621S 6.18 移植补丁（12 文件 +64/-41）；也是 `wifi-src.tar.gz` 的生成依据 | `build-modules.sh`、人工重建 tar | 可 |
-| `uboot/defconfig.fragment` | 引导件（lyw-ki 仓 iStoreOS 构建件前 32MiB：U-Boot 2025.10-OpenWrt-r33609 + ddr-v1.23 + mmc 优先 + fdt_fixup_memory） | `build-k1-fnos.sh`（注入载荷区 [17408,32MiB)） | 只能整件替换并核 `uboot/SHA256SUMS` |
-| `uboot/SHA256SUMS` | 引导件摘要 | 人 / 门禁 | 跟件一起更新 |
+| 作用 | 位置 |
+|---|---|
+| Maxio PHY 驱动源 | `modules/src/maxio.c`、`modules/src/BUILD-RECIPE.md` |
+| SWT6621S WiFi/BT 源码包（已含 6.18 补丁） | `modules/wifi-src.tar.gz` + `modules/src/WIFI-SRC-ORIGIN.txt` |
+| WiFi 补丁 | `patches/wifi-6.18-port.patch` |
+| WiFi 射频固件（15 个） | `modules/firmware/SWT6621S_*` |
+| 设备端 OTA 自愈 | `modules/ota/modules-ensure.sh` + service |
+| 镜像内脚本/单元 | `assets/*.sh`、`assets/*.service`、`assets/*.timer` |
 
-## 四、镜像内注入件（assets/）
-
-| 文件 | 作用 | 落点 |
-|---|---|---|
-| `assets/fnos-fix-log-errors.sh` | 存量系统在线修复 + 首启自愈（清历史 EEE 关闭件 / mask 厂商单元 / webdav 权限 / K1 卡脏位 / **CMA 归一到 256M** / 装 watchdog） | `/usr/local/sbin/` + `fnos-fix-log-errors.service` |
-| `assets/zz-kickpi-k1-modules` | 内核 postinst 钩子：装新内核即按该 release 调 `modules-ensure.sh`（头文件未就绪则留标记） | `/etc/kernel/postinst.d/` |
-| `assets/kickpi-k1-load-modules` | **唯一**加载入口：按 `uname -r` 定位，maxio→stmmac→dwmac_rk→WiFi/BT | `/usr/local/sbin/` |
-| `assets/k1-collect-boot-logs.sh` + service + timer | 每次开机在 `/boot/k1logs` 落两份日志快照（45s / 180s），供离线精读 | `/usr/local/sbin/` + units |
-
-## 五、门禁与工具（tools/）
-
-| 文件 | 拦什么 | 挂在哪 |
-|---|---|---|
-| `gates/static.sh` | 仓库静态门禁总入口：eMMC 劫持路径 / EEE 关闭件回归 / DTB 与 dts 一致 / 媒体簇对标 R5S / 媒体层 / 网口 DT / 废弃件回归 / 构建期联网 / 文档可执行位 | CI 第 11 步 |
-| 契约 `[gates].parity`（`common/build-dtb.sh`） | 媒体簇（GPU/NPU/VPU/RGA/JPEGD/IEP/mpp-srv/IOMMU/OPP）与官方 R5S 逐节点逐属性对标；phandle 引用解析成目标节点名 | 静态门禁 + 「只编 DTB」流水线 |
-| `gates/dts-net.sh` | 网口 DT 五层坑（复位单持有 / clock parents / PHY 与 queue0 干净 / 无 realtek / 四延迟） | 静态门禁 + 六环 |
-| `gates/dts-media.sh` | 转码死机防回归（IOMMU 串形态 / vepu 命名 / rkvdec 锁频与去 OPP / 媒体单元齐全） | 静态门禁 + 「只编 DTB」 |
-| `gates/fit-resign.py` | FIT 内负载改动后的哈希校验/重签（不重签 SPL 必拒载） | 装配 2c + 六环 |
-| `gates/patch-uboot-boot-targets.py` | `boot_targets` 等长改写 + 断言（现役引导件本就 mmc 优先，退化为断言） | 装配 2b |
-| `gates/dtb-soc-consistency.py` | 与"树里某块 rk3568 参考板"的 compatible 首串对照（**仅提示**，不作判据） | `build-dtb.sh` |
-| `common/image-gate.sh` + `gates/bootchain.sh`（kernelfile/CMA 硬断言已并入这两处） | 引导参数硬门禁单元测试（9 例：kernelfile 存在/大小/形态、cma 256M、悬空自动纠正） | CI 第 4 步（构建前，秒级） |
-| `tools/offline-read/` | Windows 免驱离线读盘（ext4 列举/提取、btrfs 列举/提取、原始盘对齐读） | 人（取证用） |
-
-## 六、CI
+## 四、钩子与门禁
 
 | 文件 | 作用 |
 |---|---|
-| `.github/workflows/build-fnos-kickpi-k1.yml` | 整机镜像流水线：自测 → 取基镜像（latest 自适应 + SHA256SUMS 双校验）→ 编模块 → **编 DTB** → 静态门禁 → 装配 → 六环验证 → 产物防呆 → artifact + Release；`concurrency` 同分支只留一条 |
-| `.github/workflows/build-dtb.yml` | 只编 DTB：核树编译 → 媒体/网口门禁 → 上传 → **自动回提交 `dist/`**（本机没有 dtc 时的正规出件路径） |
-| `.gitattributes` | `eol=lf`（API 推 blob 时必须自己保证 LF，否则 bash 报 `pipefail invalid option`） |
+| `hooks/pre-build.sh` → `hooks/build-modules.sh` | 构建期按基镜像 header 编树外模块（vermagic 硬闸） |
+| `hooks/payload-post.sh` | 载荷后 boot_targets 修补 + FIT 重签 |
+| `hooks/rootfs.sh` | 模块/固件/OTA 件/修复件注入与 enable、官方 resize-rootfs 缺陷修正 |
+| `gates/dts-gate.sh` | DTB 门禁唯一入口（→ `dts-net.sh` + `dts-media.sh`，带 `--selftest`） |
+| `gates/static.sh` | 板级静态判据（EEE/修复件/vermagic/离线/源码包与 LF） |
+| `gates/bootchain.sh` | 镜像侧六环引导链（`[gates].image_extra`） |
+| `gates/fit-resign.py`、`patch-uboot-boot-targets.py`、`dtb-soc-consistency.py` | FIT 重签、boot_targets 补丁、SoC 一致性提示 |
 
-## 七、文档
+## 五、文档
 
 | 文件 | 作用 |
 |---|---|
-| `docs/OTA-验收单.md` | 在线升级后 P1/P2/P3 验收（四模块自愈 / 网口速率与计数 / WiFi/BT / CMA=256M） |
+| `docs/README.md` | 当前板级说明（板级事实、标准状态） |
+| `docs/PORTING.md` | 移植指南与历史踩坑总表（文首有历史口径说明） |
+| `docs/TROUBLESHOOTING.md` | 故障复盘（历史记录，只补注不改写） |
+| `docs/OTA-验收单.md` | 在线升级后 P1/P2/P3 验收 |
 | `docs/REPO-MAP.md` | 本文件 |
-
-## 八、不在仓库里的东西（别去找）
-
-- `.ko`：一律按基镜像 header 现编（`build-modules.sh`），不进库
-- 基镜像 / 产物镜像 / `out/` / `built-modules/` / `kernel/`：`.gitignore` 已忽略
-- 板级预编译 DTB 的"旧兜底件"：没有，DTB 一律由 `dts/` 现编

@@ -1,7 +1,7 @@
 #==========================================================================
 # KICKPI K1 V1.2（RK3568B2）官方飞牛 fnOS 板级契约
 #
-# 本板是五块里唯一「树外内核模块」的板：双千兆 Maxio MAE0621A PHY + SWT6621S WiFi/BT
+# 本板是七块标准板中唯一「树外内核模块」的板：双千兆 Maxio MAE0621A PHY + SWT6621S WiFi/BT
 # 都要在构建期按镜像内核编译，且飞牛 OTA 换内核后必须能自愈重编。
 # 板级逻辑全部在 hooks/（pre-build / payload-post / rootfs），契约只留静态事实。
 # 配方来源：boards/kickpi-k1/docs/PORTING.md + TROUBLESHOOTING.md

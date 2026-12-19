@@ -28,8 +28,8 @@
 > of_match 正是上面这些字符串。**判据永远是驱动 match 表，不是"某块参考板怎么写"。**
 
 注意：**官方 T6 DTB 里没有 `/memory` 节点**（只有 `/reserved-memory`），
-内存是 u-boot 在引导时注入的（本仓用的 2025.10 u-boot 里确实带
-`fdt_fixup_memory` 与 `## WARNING: fixup memory failed!` 字符串）。
+内存是 u-boot 在引导时注入的（现行标准 A 自建 U-Boot 负责 `fdt_fixup_memory`；
+历史 2025.10 引导件同样具备该能力，原文表述仅作历史取证）。
 本仓也不写 `/memory`（2026-10-27 对照实验：写与不写 MemTotal 都是 8123084 kB），门禁断言"不得带 /memory"。
 
 ## 2026-10-27 23:59 更正（上一段"官方没有编码核"是错的）

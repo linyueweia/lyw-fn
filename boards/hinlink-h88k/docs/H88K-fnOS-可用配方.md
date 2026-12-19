@@ -16,7 +16,7 @@ NVMe LITEON 119G，双 RTL8125B 2.5G（0003:31 / 0004:41）+ GMAC 千兆，四�
 
 | # | 件 | 位置 | 做法 |
 |---|---|---|---|
-| 1 | u-boot 载荷 | eMMC `[17408, 32MiB)` | 写本板能跑的 u-boot（本仓 `uboot/defconfig.fragment`，`U-Boot 2025.10-OpenWrt`，`bootcmd=bootflow scan -lb`） |
+| 1 | u-boot 载荷 | eMMC `[17408, 32MiB)` | 标准 A 仓内自建 U-Boot（主线 `v2026.04` + rkbin，`uboot/defconfig.fragment` + `uboot.fragment`，`bootcmd=bootflow scan -lb`；`common/build-uboot.sh hinlink-h88k` 产出 `u-boot-rockchip.bin`） |
 | 2 | 板级 DTB | p1 `/dtb/rockchip/rk3588-hlink-h88k.dtb` | 本仓 CI 产物（飞牛内核树编出，含 `/memory`） |
 | 3 | `fnEnv.txt` | p1 `/fnEnv.txt` | 官方键 + H88K 的 `fdtfile`（见下） |
 
@@ -161,7 +161,7 @@ NVMe LITEON 119G，双 RTL8125B 2.5G（0003:31 / 0004:41）+ GMAC 千兆，四�
 
 | # | 件 | 位置 | 做法 |
 |---|---|---|---|
-| 1 | u-boot 载荷 | eMMC `[17408, 32MiB)` | 写本板能跑的 u-boot（本仓 `uboot/defconfig.fragment`，`U-Boot 2025.10-OpenWrt`，`bootcmd=bootflow scan -lb`） |
+| 1 | u-boot 载荷 | eMMC `[17408, 32MiB)` | 标准 A 仓内自建 U-Boot（主线 `v2026.04` + rkbin，`uboot/defconfig.fragment` + `uboot.fragment`，`bootcmd=bootflow scan -lb`；`common/build-uboot.sh hinlink-h88k` 产出 `u-boot-rockchip.bin`） |
 | 2 | 板级 DTB | p1 `/dtb/rockchip/rk3588-hlink-h88k.dtb` | 本仓 CI 产物（飞牛内核树编出，含 `/memory`） |
 | 3 | `fnEnv.txt` | p1 `/fnEnv.txt` | 官方键 + H88K 的 `fdtfile`（见下） |
 
@@ -292,8 +292,8 @@ vpu121≥1、vepu121≥4）。注意：这只是 DT 层一致，驱动层仍不�
 ### 5.5 /memory 节点：删掉了（与官方 T6 一致，2026-10-26 实机对照）
 
 官方 T6 DTB 顶层**没有** `/memory`，只有 `/reserved-memory`（shmem@10f000、hdmi-receiver-cma）。
-内存是 u-boot 在 `booti` 前注入的：本仓用的 2025.10 u-boot 二进制里带
-`fdt_fixup_memory` 与 `## WARNING: fixup memory failed!` 字符串。
+内存是 u-boot 在 `booti` 前注入的：现行标准 A 自建 U-Boot 负责 `fdt_fixup_memory`；
+历史 2025.10 引导件同样带 `## WARNING: fixup memory failed!` 等字符串（原文仅作历史取证）。
 
 对照实验（同一块板、同一内核、同一 u-boot，唯一变量＝DTB 里有没有 /memory）：
 

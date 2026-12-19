@@ -1,6 +1,6 @@
 # DC-A588（RK3588）板级说明 —— **范式基线**
 
-> 这块板是五板里的"尺子"：合仓时挑它当范式，因为它最早把四件事同时做到并有实机验收
+> 这块板是七板里的"尺子"：合仓时挑它当范式，因为它最早把四件事同时做到并有实机验收
 > （三件套配方固定 5 段、`kernelfile` 从 p1 实况取、`board.json` 单点判据、装配与判据分离）。
 > 新板照抄时，**先看这块板**。
 
@@ -23,7 +23,7 @@
 | `gates/dts-gate.sh` | DTB 硬门禁（唯一入口） |
 | `gates/board-parity-check.py`、`gates/console-rootfs-gate.py` | 板级追加判据 |
 | `refs/` | 官方 fnOS DTB 参照件 + `vendor-baseline/`（厂商 6.1 留档） |
-| `uboot/defconfig.fragment` | 仓内 u-boot 载荷（产地与指纹见 `uboot/README.md`） |
+| `uboot/` | 标准 A 自建 U-Boot 配置（`defconfig.fragment` + `uboot.fragment` + README/SHA256SUMS，零二进制；由 `common/build-uboot.sh` 构建） |
 | `docs/DC-A588-fnOS-配方.md` | 实机配方（三段替换的取证与命令） |
 
 ## 与标准骨架的差异

@@ -1,8 +1,9 @@
 # lyw-fn —— 飞牛 fnOS 多板统一适配框架
 
-> **一仓五板**：把原先五个「一板一仓」的飞牛适配仓（AI733 / DC-A588 / H88K / K1 / T68M）
-> 收成**同一套契约 + 同一套装配器 + 同一套判据 + 同一套 CI**。
-> 加一块新板 = 加一个 `boards/<id>/` 目录 + 一份 `board.toml`，**不改任何脚本**。
+> **一仓七板**：把原先五个「一板一仓」的飞牛适配仓（AI733 / DC-A588 / H88K / K1 / T68M）
+> 收成**同一套契约 + 同一套装配器 + 同一套判据 + 同一套 CI**，随后在同框架内新增
+> G68 Plus 与 LubanCat-4 V1，当前共 **7 块标准板**（全部通过标准 A/B/C 与流程门禁）。
+> 加一块新板 = 用 `tools/new-board.py` 生成 `boards/<id>/` 骨架 + 填 `board.toml` 事实，**不改任何脚本**。
 >
 > **统一标准（2026-12-20 起，七板一致）**：
 > - **A. U-Boot 仓内自建**：不再存放任何预构建载荷二进制。`common/build-uboot.sh`
@@ -136,9 +137,9 @@ docs/pitfalls/        # 统一坑库（飞牛线）
 `common/board.py verify` 会把「缺 [uboot] 字段 / 残留旧预构建载荷字段 / offset≠17408 /
 契约里写死 fdtfile / 缺 must_not_mask / 没有 DTS 判据」逐条判红，并有 17 个负例自测。
 
-## 标准范式（七板统一，九条）
+## 标准范式（七板统一，十条）
 
-这九条是「什么样的适配才算合规」的判据；**每条都有机器门禁**，不是口号：
+这十条是「什么样的适配才算合规」的判据；**每条都有机器门禁**，不是口号：
 
 | # | 标准 | 谁判 |
 |---|---|---|
@@ -151,29 +152,29 @@ docs/pitfalls/        # 统一坑库（飞牛线）
 | S7 | 仓位不留整链材料（`idbloader`/`u-boot.itb`/`extlinux.conf`） | `common/repo-static.sh` |
 | S8 | `board.json` 单一来源 + 判据（`model`/`led`/`fan`/`npu`） | `board-json-check.py` |
 | S9 | NPU 钉核只有一份实现，板级差异只是 `[rknn].core_mask`，且必须与 DTB 核形态一致 | `rknn-core-gate.py` + `fix-rknn-core.sh` |
+| S10 | 板级 DTS 必须**全量覆盖**飞牛内核树基线节点与功能（GPU/NPU/VPU/RGA/MPP-SRV/JPEG/AV1/crypto + 电源/LED/PWM/USB/HDMI/音频/时钟/存储/网络/温控） | `dts-coverage.py`（构建期强制） |
 
 **当前七板全部为标准板**：不再有 legacy 例外；如确有临时偏离必须挂 `legacy` + 清单，否则判红。
 
 ## 加一块新板（统一流程，源码 DTS + 仓内自建 U-Boot）
 
-**完整步骤与字段表见 [`docs/框架标准.md`](docs/框架标准.md) §4**。骨架固定七件套：
+**唯一标准流程见 [`docs/标准适配流程.md`](docs/标准适配流程.md)（F1–F8），
+逐项打勾表见 [`docs/新板适配清单.md`](docs/新板适配清单.md)，详细操作见
+[`docs/从原厂固件到板级适配.md`](docs/从原厂固件到板级适配.md)。**
+
+一条命令生成合规骨架（目录 / refs 取证 / DTS 骨架 / `board.toml` / `gates` / U-Boot 片段 /
+工作流登记）并跑静态门禁：
 
 ```bash
-mkdir -p boards/new-board/{dts,assets,refs,gates,uboot,docs}
-cp templates/board.toml.tmpl boards/new-board/board.toml    # 填事实表（含 [uboot]）
-cp boards/lyt-t68m/uboot/{defconfig.fragment,uboot.fragment} boards/new-board/uboot/  # 改板级配置
-# 1) dts/<soc>-<id>.dts：#include "rk3568.dtsi" / "rk3588.dtsi" + 只写差异
-# 2) uboot/：defconfig.fragment + uboot.fragment + README.md + SHA256SUMS（零二进制）
-# 3) 基镜像与固件名  4) env  5) gates/dts-gate.sh  6) docs/README.md
-python3 common/board.py verify new-board
-python3 tools/uboot-lint.py --update && python3 tools/uboot-lint.py
-python3 tools/dts-source-lint.py
-python3 tools/genboard.py new-board    # 生成工作流（不要手写）
+python3 tools/new-board.py init <id> --soc rk3588 --name "<板名>" \
+    --dtb <原厂或官方真值.dtb>            # 或 --image <原厂固件.img/.img.gz> 自动提取
+python3 tools/new-board.py check <id> --kernel-tree /path/to/linux-6.18.y   # 现编 + 动态覆盖
 bash tools/verify-all.sh
 ```
 
-侧栏立刻多一个「飞牛 · <板名>」入口，CI 自动纳入 matrix，不需要改 workflow。
-**不需要读任何别的板的脚本找逻辑** —— 逻辑都在 `common/` 与钩子槽位里。
+原厂系统上还没有真值 DTB 时，先用 `python3 tools/new-board.py collect` 生成只读采集脚本。
+手工步骤与字段表见 [`docs/框架标准.md`](docs/框架标准.md) §4；逻辑都在 `common/` 与钩子槽位里，
+**不需要读任何别的板的脚本找逻辑**。`tools/flow-lint.py` 会强制检查流程产物是否齐备。
 
 ## CI
 
@@ -195,7 +196,7 @@ bash tools/verify-all.sh
 | DTB | `common/build-dtb.sh` + `boards/*/gates/` | SoC 级串不对、节点缺失、panfrost/panthor 抢绑、/chosen 带 bootargs |
 | 引导 | `common/p1-contract.sh` | boot.scr 要读的 env 缺失、我们写的 env 全都不生效、生效那份的 `fdtfile` 指向别的 DTB、内核名与脚本口径分叉、按 `$soc` 分支却没给 `soc=`（串口哑掉） |
 | 镜像 | `common/image-gate.sh` | GPT、载荷窗口逐字节、三件落盘、mask 双形态、注入件 sha/mode、fstab 锚定 |
-| 提权 | `common/lib/need-root.sh` + `tools/root-entry-lint.py` | 用到 losetup/mount 的脚本没自备提权（CI 上五板同红那种）；`--selftest` 排在提权之后（自测从此要 sudo） |
+| 提权 | `common/lib/need-root.sh` + `tools/root-entry-lint.py` | 用到 losetup/mount 的脚本没自备提权（CI 上多板同红那种）；`--selftest` 排在提权之后（自测从此要 sudo） |
 | 编排 | `tools/plan-boards.py` + `tools/workflow-plan-lint.py` | 依赖 skipped 连带假绿、浅克隆分片失效、生成物漂移 |
 
 每道门禁都自带负例自测（`--selftest`）：**判据不能红，就等于没查**。
@@ -210,7 +211,7 @@ bash common/assemble.sh ai-733      # 需要 root（losetup/mount）
 bash common/image-gate.sh ai-733 out/ai-733/<img>
 ```
 
-实机验收见各板 `docs/`（原仓配方原样保留，含串口判据与急救路径）。
+实机验收记录见各板 `docs/README.md`（配方与排障在 `docs/`，含串口判据与急救路径；标注为历史存档的文档仅作取证参考）。
 
 坑库：[`docs/pitfalls/`](docs/pitfalls/README.md) —— 每条都必须能落到一条会红的判据上
 （"跳过 ≠ 通过"、"误报 = 等于没有"、"钉错 core_mask 不报错只超时"）。

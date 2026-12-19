@@ -255,7 +255,7 @@ if truthy "$(bget assemble.remove_extlinux)"; then
 fi
 [[ -f "$BOOT_MNT/boot.scr" ]] || fail "p1 缺 boot.scr —— 官方引导链断，刷进去必黑"
 
-# ── 3c) boot.scr 真契约反查（双向自证，五板统一，不再各写一份钩子）─────────
+# ── 3c) boot.scr 真契约反查（双向自证，全部板统一，不再各写一份钩子）─────────
 # 上一步写的是「我们以为该写的」；这一步读 boot.scr 问「它实际读哪份 env、
 # 加载哪个内核名、按哪个 soc 选串口。」两侧不一致时，上面所有写入都是静默无效的（AI733 2026-12-11）。
 echo "  · 反查引导契约：boot.scr → env / 内核 / DTB"
